@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="72%">
+      <stop offset="0%" stop-color="#111742"/>
+      <stop offset="100%" stop-color="#050510"/>
+    </radialGradient>
+    <linearGradient id="arc" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00f5ff"/>
+      <stop offset="38%" stop-color="#7b5cff"/>
+      <stop offset="68%" stop-color="#ff2bd6"/>
+      <stop offset="100%" stop-color="#ff8a00"/>
+    </linearGradient>
+    <filter id="arcGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="cyanGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="magentaGlow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#7b8cff" stroke-opacity=".12" stroke-width="35" stroke-linecap="round" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 256 256)"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#arc)" stroke-width="35" stroke-linecap="round" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 256 256)" filter="url(#arcGlow)"/>
+  <circle cx="256" cy="256" r="106" fill="none" stroke="#82aaff" stroke-opacity=".35" stroke-width="2.5" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 256 256)"/>
+
+  <g stroke="#c8d7ff" stroke-opacity=".78" stroke-width="2.4" stroke-linecap="round">
+      <line x1="175.4" y1="336.6" x2="165.5" y2="346.5"/>
+      <line x1="143.8" y1="292.5" x2="135.2" y2="295.2"/>
+      <line x1="139.5" y1="237.5" x2="130.6" y2="236.1"/>
+      <line x1="160.5" y1="186.6" x2="153.3" y2="181.4"/>
+      <line x1="202.4" y1="150.9" x2="198.3" y2="142.8"/>
+      <line x1="256.0" y1="142.0" x2="256.0" y2="128.0"/>
+      <line x1="309.6" y1="150.9" x2="313.7" y2="142.8"/>
+      <line x1="351.5" y1="186.6" x2="358.7" y2="181.4"/>
+      <line x1="372.5" y1="237.5" x2="381.4" y2="236.1"/>
+      <line x1="368.2" y1="292.5" x2="376.8" y2="295.2"/>
+      <line x1="336.6" y1="336.6" x2="346.5" y2="346.5"/>
+  </g>
+
+  <line x1="253.9" y1="259.4" x2="242.2" y2="278.0" stroke="#ff2bd6" stroke-width="6" stroke-linecap="round" filter="url(#magentaGlow)"/>
+  <line x1="267.7" y1="237.3" x2="320.6" y2="152.5" stroke="#00f5ff" stroke-opacity=".7" stroke-width="11" stroke-linecap="round" filter="url(#cyanGlow)"/>
+  <line x1="267.7" y1="237.3" x2="320.6" y2="152.5" stroke="#eeffff" stroke-width="8" stroke-linecap="round"/>
+
+  <circle cx="256" cy="256" r="19.5" fill="#080b20" stroke="#00f5ff" stroke-width="3.5" filter="url(#cyanGlow)"/>
+  <circle cx="256" cy="256" r="6.5" fill="#ff2bd6" filter="url(#magentaGlow)"/>
+</svg>
