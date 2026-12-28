@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>VELOFF — Medidor de Velocidade GPS</title>
-<meta name="description" content="Medidor de velocidade GPS offline com visual futurístico, recorde localizado e exportação de trajeto.">
+<title>VELOFF — Velocímetro GPS</title>
+<meta name="description" content="Velocímetro GPS offline com trajetos em SQLite, checklist falado, alertas de cidade, progresso de rota, live e replay.">
 <meta name="theme-color" content="#050510">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,6 +13,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -27,164 +28,227 @@
   <div class="top-actions">
     <span id="netPill" class="pill pill-off">OFFLINE</span>
     <button id="installBtn" class="icon-btn hidden" type="button" title="Instalar aplicativo" aria-label="Instalar aplicativo">⤓</button>
+    <button id="historyBtn" class="menu-btn" type="button" title="Trajetos registrados">Trajetos</button>
+    <button id="settingsBtn" class="menu-btn" type="button" title="Ajustes">Ajustes</button>
     <button id="fullscreenBtn" class="icon-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia">⛶</button>
   </div>
 </header>
 
-<main class="layout">
-  <section class="hero card">
-    <div class="hero-head">
+<main class="hud" id="hud">
+  <section class="speed-stage" id="speedStage" aria-label="Velocímetro">
+    <div class="hud-status">
       <div id="gpsPill" class="pill pill-idle"><span class="dot"></span><span id="gpsPillText">Buscando GPS…</span></div>
-      <div class="compass-box">
-        <svg class="compass" viewBox="0 0 80 80" aria-hidden="true">
-          <circle cx="40" cy="40" r="34" class="c-ring"/>
-          <circle cx="40" cy="40" r="27" class="c-ring-inner"/>
-          <g class="c-labels">
-            <text x="40" y="16" class="c-n">N</text>
-            <text x="68" y="44" class="c-l">L</text>
-            <text x="40" y="72" class="c-s">S</text>
-            <text x="12" y="44" class="c-o">O</text>
-          </g>
-          <g id="compassArrow" class="c-arrow">
-            <path d="M40 21 L47 48 L40 43 L33 48 Z"/>
-          </g>
-          <circle cx="40" cy="40" r="3" class="c-hub"/>
-        </svg>
-        <span id="headingText" class="heading-text">—°</span>
+      <div id="cityPill" class="pill pill-city hidden">—</div>
+      <button id="syncPill" class="pill pill-sync hidden" type="button" title="Estado da sincronização">—</button>
+    </div>
+
+    <button id="speedTap" class="speed-tap" type="button" aria-label="Velocidade atual. Toque para abrir o trajeto.">
+      <span id="speedValue" class="speed-value">0</span>
+      <span class="speed-unit">km/h</span>
+    </button>
+
+    <div id="tripStrip" class="trip-strip hidden">
+      <div class="trip-strip-head">
+        <span id="tripNameMini" class="trip-name-mini">Trajeto</span>
+        <span id="tripStatusMini" class="trip-state">GRAVANDO</span>
+      </div>
+      <div class="trip-dest-row">
+        <span id="tripDestMini" class="trip-dest-mini">Sem destino definido</span>
+        <span id="tripRemainMini" class="trip-remain-mini"></span>
+      </div>
+      <div id="tripProgressWrap" class="progress-track hidden"><div id="tripProgressBar" class="progress-bar"></div></div>
+      <div class="trip-strip-foot">
+        <span id="tripEtaMini"></span>
+        <span id="tripElapsedMini">00:00:00</span>
+        <span id="tripCityMini"></span>
       </div>
     </div>
 
-    <div class="gauge-wrap" id="gaugeWrap">
-      <svg id="gauge" class="gauge" viewBox="0 0 320 320" role="img" aria-label="Velocidade atual">
-        <defs>
-          <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="#00f5ff"/>
-            <stop offset="35%" stop-color="#5b8cff"/>
-            <stop offset="65%" stop-color="#b44bff"/>
-            <stop offset="85%" stop-color="#ff2bd6"/>
-            <stop offset="100%" stop-color="#ff8a00"/>
-          </linearGradient>
-          <radialGradient id="gaugeGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="#1a1f5c" stop-opacity=".55"/>
-            <stop offset="70%" stop-color="#0a0c24" stop-opacity=".2"/>
-            <stop offset="100%" stop-color="#050510" stop-opacity="0"/>
-          </radialGradient>
-        </defs>
-        <circle cx="160" cy="160" r="128" fill="url(#gaugeGlow)"/>
-        <g id="gaugeTicks"></g>
-        <circle class="gauge-track" cx="160" cy="160" r="112" pathLength="100" transform="rotate(135 160 160)"/>
-        <circle id="gaugeProgress" class="gauge-progress" cx="160" cy="160" r="112" pathLength="100" transform="rotate(135 160 160)"/>
-        <g id="peakMarker" class="gauge-peak" transform="translate(160 160)">
-          <circle r="10" class="peak-halo"/>
-          <circle r="5.5" class="peak-dot"/>
-        </g>
-        <circle id="gaugeTip" class="gauge-tip" cx="160" cy="160" r="5.5"/>
-      </svg>
-
-      <div class="gauge-center">
-        <div id="speedValue" class="speed-value">0</div>
-        <div class="speed-unit">km/h</div>
-        <div class="speed-sub"><span id="speedMs">0,0</span> m/s</div>
-        <div class="peak-chip">MÁX <span id="peakBadge">0</span> km/h</div>
-      </div>
-    </div>
-
-    <div class="controls">
-      <button id="startBtn" class="btn btn-primary" type="button">
-        <span class="btn-ico" id="startIco">▶</span>
-        <span id="startLabel">INICIAR</span>
-      </button>
-      <button id="markBtn" class="btn btn-ghost" type="button" title="Marcar ponto manualmente no trajeto">
-        <span class="btn-ico">⚑</span><span>PONTO</span>
-      </button>
-      <button id="resetBtn" class="btn btn-danger" type="button" title="Zerar viagem">
-        <span class="btn-ico">↺</span><span>ZERAR</span>
-      </button>
-    </div>
-    <div class="hero-foot">
-      <span id="runningHint">Pressione INICIAR para registrar seu trajeto</span>
-    </div>
-  </section>
-
-  <section class="panel">
-    <div class="stats-grid">
-      <div class="stat">
-        <div class="stat-label">Tempo total</div>
-        <div class="stat-value"><span id="statTimeVal">00:00:00</span></div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Distância</div>
-        <div class="stat-value"><span id="statDistVal">0</span> <span id="statDistUnit" class="stat-unit">m</span></div>
-      </div>
-      <div class="stat stat-lime">
-        <div class="stat-label">Velocidade média</div>
-        <div class="stat-value"><span id="statAvgVal">0,0</span> <span class="stat-unit">km/h</span></div>
-      </div>
-      <div class="stat stat-lime">
-        <div class="stat-label">Média em movimento</div>
-        <div class="stat-value"><span id="statAvgMoveVal">0,0</span> <span class="stat-unit">km/h</span></div>
-      </div>
-      <div class="stat stat-magenta">
-        <div class="stat-label">Velocidade máxima</div>
-        <div class="stat-value"><span id="statMaxVal">0,0</span> <span class="stat-unit">km/h</span></div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Tempo em movimento</div>
-        <div class="stat-value"><span id="statMovingVal">00:00:00</span></div>
-      </div>
-      <div class="stat stat-cyan">
-        <div class="stat-label">Altitude atual</div>
-        <div class="stat-value"><span id="statAltVal">—</span> <span class="stat-unit">m</span></div>
-      </div>
-      <div class="stat stat-cyan">
-        <div class="stat-label">Precisão GPS</div>
-        <div class="stat-value">±<span id="statAccVal">—</span> <span class="stat-unit">m</span></div>
-      </div>
-    </div>
-
-    <div class="card telemetry-card">
-      <div class="card-title"><span>TELEMETRIA</span><span id="telemetryRange" class="dim">últimos 60 s</span></div>
-      <canvas id="spark" class="spark"></canvas>
-      <div class="elev-line">
-        <span>SUBIDA <b class="lime" id="elevUp">+0 m</b></span>
-        <span>DESCIDA <b class="orange" id="elevDown">−0 m</b></span>
-        <span>ALT. MÁX <b id="elevMax">—</b></span>
-        <span>ALT. MÍN <b id="elevMin">—</b></span>
-      </div>
-    </div>
-
-    <div class="card record-card" id="recordCard">
-      <div class="card-title"><span>RECORDE DE VELOCIDADE</span><span id="recordSpeed" class="accent-magenta">— km/h</span></div>
-      <div id="recordInfo" class="record-info">Ainda sem recorde registrado.</div>
-      <div class="record-actions">
-        <button id="copyRecordBtn" class="mini-btn" type="button">⧉ Copiar coordenadas</button>
-        <a id="mapRecordLink" class="mini-btn" target="_blank" rel="noopener">◎ Abrir no mapa</a>
-      </div>
-    </div>
-
-    <div class="card route-card">
-      <div class="card-title"><span>TRAJETO</span><span id="routePoints" class="dim">0 pts</span></div>
-      <canvas id="route" class="route-canvas"></canvas>
-      <div class="route-legend">
-        <span><i class="lg lg-start"></i>início</span>
-        <span><i class="lg lg-now"></i>agora</span>
-        <span><i class="lg lg-max"></i>recorde</span>
-      </div>
-    </div>
-
-    <div class="export-row">
-      <button id="exportBtn" class="btn btn-ghost btn-wide" type="button">⬇ EXPORTAR TRAJETO (CSV)</button>
-    </div>
+    <div id="hudHint" class="hud-hint">Toque na velocidade para iniciar um trajeto</div>
+    <div id="audioBanner" class="audio-banner hidden" role="status" aria-live="polite"></div>
   </section>
 </main>
 
+<div id="visibilityRail" class="visibility-rail" role="slider" tabindex="0" aria-label="Visibilidade do velocímetro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-orientation="vertical">
+  <span class="vis-icon" aria-hidden="true">☀</span>
+  <div class="vis-track" id="visTrack">
+    <div class="vis-fill" id="visFill"></div>
+    <div class="vis-thumb" id="visThumb"></div>
+  </div>
+  <span class="vis-value" id="visValue">55</span>
+</div>
+
+<div id="overlay" class="overlay hidden"></div>
+
+<section id="startSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="startSheetTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">NOVO TRAJETO</div>
+      <h2 id="startSheetTitle">Iniciar trajeto</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <label class="field">
+      <span>Nome do trajeto</span>
+      <input id="tripNameInput" type="text" maxlength="120" autocomplete="off" placeholder="Trajeto 28/12 14:30">
+    </label>
+
+    <div class="field">
+      <label for="destInput">Destino (opcional)</label>
+      <div class="input-row">
+        <input id="destInput" type="search" maxlength="160" autocomplete="off" placeholder="Cidade, endereço ou local">
+        <button id="destClearBtn" class="mini-btn hidden" type="button">Limpar</button>
+      </div>
+      <div id="destResults" class="search-results hidden"></div>
+      <div id="destSelected" class="selected-place hidden"></div>
+      <div class="field-hint">Com internet buscamos o local e calculamos rota, progresso e ETA aproximados.</div>
+    </div>
+
+    <label class="check-row">
+      <input id="liveCheck" type="checkbox" checked>
+      <span>Compartilhar trajeto ao vivo (link secreto com mapa e replay)</span>
+    </label>
+
+    <div class="preview-box">
+      <div class="preview-title">Checklist e lembretes desta viagem</div>
+      <div id="startChecklistPreview" class="preview-text"></div>
+      <button id="editDefaultsBtn" class="link-btn" type="button">Editar padrões</button>
+    </div>
+    <div id="startError" class="form-error hidden"></div>
+  </div>
+  <div class="sheet-actions">
+    <button id="startTripBtn" class="btn btn-primary btn-wide" type="button">INICIAR TRAJETO</button>
+  </div>
+</section>
+
+<section id="tripSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="tripSheetTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker" id="tripSheetKicker">TRAJETO ATIVO</div>
+      <h2 id="tripSheetTitle">Trajeto</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div id="sheetTripStatus" class="trip-status-box"></div>
+
+    <div class="action-grid">
+      <button id="pauseBtn" class="btn btn-ghost" type="button">PAUSAR</button>
+      <button id="markBtn" class="btn btn-ghost" type="button">MARCAR PONTO</button>
+      <button id="finishBtn" class="btn btn-danger" type="button">PARAR</button>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-title">DESTINO E PROGRESSO</div>
+      <div id="sheetProgress" class="sheet-progress"></div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-title">AO VIVO</div>
+      <div id="shareBox" class="share-box"></div>
+    </div>
+
+    <div class="info-card">
+      <div class="info-card-title">LEMBRETES</div>
+      <div id="sheetReminders" class="sheet-reminders"></div>
+    </div>
+
+    <button id="openDetailFromSheetBtn" class="btn btn-ghost btn-wide" type="button">VER DETALHES DO TRAJETO</button>
+  </div>
+</section>
+
+<section id="settingsSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settingsSheetTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">PREFERÊNCIAS</div>
+      <h2 id="settingsSheetTitle">Ajustes</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="settings-group">
+      <div class="settings-title">Voz e alertas</div>
+      <label class="check-row"><input id="soundCheck" type="checkbox"><span>Sons de alerta (bipes)</span></label>
+      <label class="check-row"><input id="voiceCheck" type="checkbox"><span>Voz falada em português</span></label>
+      <label class="field compact">
+        <span>Volume <b id="volumeValue">80%</b></span>
+        <input id="volumeRange" type="range" min="0" max="100" step="5" value="80">
+      </label>
+      <button id="testVoiceBtn" class="mini-btn" type="button">Testar voz e bipe</button>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Velocidade</div>
+      <label class="field compact">
+        <span>Alerta de excesso a partir de (km/h; 0 desliga)</span>
+        <input id="overspeedInput" type="number" min="0" max="400" step="5" inputmode="numeric">
+      </label>
+      <label class="check-row"><input id="overspeedAlertCheck" type="checkbox"><span>Bipe e fala ao exceder o limite</span></label>
+      <label class="check-row"><input id="alwaysRedCheck" type="checkbox"><span>Velocímetro sempre vermelho</span></label>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Checklist falado ao iniciar</div>
+      <div id="checklistEditor" class="editor-list"></div>
+      <button id="addChecklistBtn" class="mini-btn" type="button">+ Adicionar item</button>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Lembretes durante o trajeto</div>
+      <div id="reminderEditor" class="editor-list"></div>
+      <button id="addReminderBtn" class="mini-btn" type="button">+ Adicionar lembrete</button>
+    </div>
+
+    <label class="check-row"><input id="liveDefaultCheck" type="checkbox"><span>Marcar link ao vivo por padrão</span></label>
+    <div id="storageInfo" class="field-hint"></div>
+    <div id="settingsError" class="form-error hidden"></div>
+  </div>
+  <div class="sheet-actions">
+    <button id="saveSettingsBtn" class="btn btn-primary btn-wide" type="button">SALVAR AJUSTES</button>
+  </div>
+</section>
+
+<section id="summarySheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">TRAJETO FINALIZADO</div>
+      <h2 id="summaryTitle">Resumo</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div id="summaryStats" class="summary-stats"></div>
+    <div id="summarySync" class="field-hint"></div>
+  </div>
+  <div class="sheet-actions summary-actions">
+    <button id="summaryOpenDetailBtn" class="btn btn-primary" type="button">VER TRAJETO</button>
+    <button id="summaryExportCsvBtn" class="btn btn-ghost" type="button">CSV</button>
+    <button id="summaryExportTxtBtn" class="btn btn-ghost" type="button">TXT</button>
+  </div>
+</section>
+
+<section id="historyPanel" class="panel-screen hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+  <header class="panel-head">
+    <button id="historyBackBtn" class="icon-btn" type="button" aria-label="Voltar">←</button>
+    <h2 id="historyTitle">Trajetos</h2>
+    <button id="historyRefreshBtn" class="icon-btn" type="button" aria-label="Atualizar">↻</button>
+  </header>
+  <div id="historyBody" class="history-body"></div>
+</section>
+
 <footer class="foot">
-  <span>VELOFF · funciona offline após a primeira visita</span>
-  <span class="foot-dim">coordenadas do recorde salvas localmente</span>
+  <span>VELOFF · velocidade, trajetos e voz funcionam offline</span>
+  <span class="foot-dim">SQLite no servidor · TXT e IndexedDB no aparelho</span>
 </footer>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./app.js" defer></script>
+<script src="./vendor/leaflet/leaflet.js"></script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>

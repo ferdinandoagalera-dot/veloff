@@ -1,1173 +1,2455 @@
-(() => {
-  'use strict';
+import {
+  clamp, clampNum, fmt1, fmtInt, fmtDuration, fmtDistance, fmtEta, fmtShortClock,
+  fmtDateTime, escapeHtml, uuid, debounce, haversine, bearing, normHeading,
+  progressOnRoute, straightProgress, estimateEta, downsampleRoute, tripTxtHeader, exportTripCsv,
+  downloadBlob, timestampSlug,
+} from './js/util.js';
+import {
+  getMeta, setMeta, putTrip, getTrip, getAllTrips, addPoints, addEvents, getTripData,
+  getAllChunks, getChunksByTrip, putChunk, updateChunk, deleteTripLocal, writeChunkFile,
+  removeChunkFile, storageEstimate,
+} from './js/store.js';
+import {
+  ensureDevice, pushTripRemote, fetchRemoteTrips, fetchRemoteTrip, deleteTripRemote,
+  createShare, revokeShare, reverseGeocode, searchPlaces, requestRoute, postLiveState,
+  queueTripDeletion, getOutboxStatus, syncPending,
+} from './js/api.js';
+import { AudioAlerts } from './js/audio.js';
 
-  const $ = (id) => document.getElementById(id);
-  const SVG_NS = 'http://www.w3.org/2000/svg';
+const $id = (id) => document.getElementById(id);
+const audio = new AudioAlerts();
+const root = document.documentElement;
 
-  const el = {
-    gpsPill: $('gpsPill'),
-    gpsPillText: $('gpsPillText'),
-    netPill: $('netPill'),
-    installBtn: $('installBtn'),
-    fullscreenBtn: $('fullscreenBtn'),
-    compass: document.querySelector('.compass'),
-    compassArrow: $('compassArrow'),
-    headingText: $('headingText'),
-    gauge: $('gauge'),
-    gaugeWrap: $('gaugeWrap'),
-    gaugeTicks: $('gaugeTicks'),
-    gaugeProgress: $('gaugeProgress'),
-    gaugeTip: $('gaugeTip'),
-    peakMarker: $('peakMarker'),
-    peakBadge: $('peakBadge'),
-    speedValue: $('speedValue'),
-    speedMs: $('speedMs'),
-    startBtn: $('startBtn'),
-    startLabel: $('startLabel'),
-    startIco: $('startIco'),
-    markBtn: $('markBtn'),
-    resetBtn: $('resetBtn'),
-    runningHint: $('runningHint'),
-    statTimeVal: $('statTimeVal'),
-    statDistVal: $('statDistVal'),
-    statDistUnit: $('statDistUnit'),
-    statAvgVal: $('statAvgVal'),
-    statAvgMoveVal: $('statAvgMoveVal'),
-    statMaxVal: $('statMaxVal'),
-    statMovingVal: $('statMovingVal'),
-    statAltVal: $('statAltVal'),
-    statAccVal: $('statAccVal'),
-    elevUp: $('elevUp'),
-    elevDown: $('elevDown'),
-    elevMax: $('elevMax'),
-    elevMin: $('elevMin'),
-    spark: $('spark'),
-    route: $('route'),
-    routePoints: $('routePoints'),
-    recordCard: $('recordCard'),
-    recordSpeed: $('recordSpeed'),
-    recordInfo: $('recordInfo'),
-    copyRecordBtn: $('copyRecordBtn'),
-    mapRecordLink: $('mapRecordLink'),
-    exportBtn: $('exportBtn'),
-    toast: $('toast'),
+const el = {
+  netPill: $id('netPill'),
+  installBtn: $id('installBtn'),
+  historyBtn: $id('historyBtn'),
+  settingsBtn: $id('settingsBtn'),
+  fullscreenBtn: $id('fullscreenBtn'),
+  gpsPill: $id('gpsPill'),
+  gpsPillText: $id('gpsPillText'),
+  cityPill: $id('cityPill'),
+  syncPill: $id('syncPill'),
+  speedStage: $id('speedStage'),
+  speedTap: $id('speedTap'),
+  speedValue: $id('speedValue'),
+  tripStrip: $id('tripStrip'),
+  tripNameMini: $id('tripNameMini'),
+  tripStatusMini: $id('tripStatusMini'),
+  tripDestMini: $id('tripDestMini'),
+  tripRemainMini: $id('tripRemainMini'),
+  tripProgressWrap: $id('tripProgressWrap'),
+  tripProgressBar: $id('tripProgressBar'),
+  tripEtaMini: $id('tripEtaMini'),
+  tripElapsedMini: $id('tripElapsedMini'),
+  tripCityMini: $id('tripCityMini'),
+  hudHint: $id('hudHint'),
+  audioBanner: $id('audioBanner'),
+  visibilityRail: $id('visibilityRail'),
+  visTrack: $id('visTrack'),
+  visFill: $id('visFill'),
+  visThumb: $id('visThumb'),
+  visValue: $id('visValue'),
+  overlay: $id('overlay'),
+  startSheet: $id('startSheet'),
+  tripNameInput: $id('tripNameInput'),
+  destInput: $id('destInput'),
+  destClearBtn: $id('destClearBtn'),
+  destResults: $id('destResults'),
+  destSelected: $id('destSelected'),
+  liveCheck: $id('liveCheck'),
+  startChecklistPreview: $id('startChecklistPreview'),
+  editDefaultsBtn: $id('editDefaultsBtn'),
+  startError: $id('startError'),
+  startTripBtn: $id('startTripBtn'),
+  tripSheet: $id('tripSheet'),
+  tripSheetKicker: $id('tripSheetKicker'),
+  tripSheetTitle: $id('tripSheetTitle'),
+  sheetTripStatus: $id('sheetTripStatus'),
+  pauseBtn: $id('pauseBtn'),
+  markBtn: $id('markBtn'),
+  finishBtn: $id('finishBtn'),
+  sheetProgress: $id('sheetProgress'),
+  shareBox: $id('shareBox'),
+  sheetReminders: $id('sheetReminders'),
+  openDetailFromSheetBtn: $id('openDetailFromSheetBtn'),
+  settingsSheet: $id('settingsSheet'),
+  soundCheck: $id('soundCheck'),
+  voiceCheck: $id('voiceCheck'),
+  volumeValue: $id('volumeValue'),
+  volumeRange: $id('volumeRange'),
+  testVoiceBtn: $id('testVoiceBtn'),
+  overspeedInput: $id('overspeedInput'),
+  overspeedAlertCheck: $id('overspeedAlertCheck'),
+  alwaysRedCheck: $id('alwaysRedCheck'),
+  checklistEditor: $id('checklistEditor'),
+  addChecklistBtn: $id('addChecklistBtn'),
+  reminderEditor: $id('reminderEditor'),
+  addReminderBtn: $id('addReminderBtn'),
+  liveDefaultCheck: $id('liveDefaultCheck'),
+  storageInfo: $id('storageInfo'),
+  settingsError: $id('settingsError'),
+  saveSettingsBtn: $id('saveSettingsBtn'),
+  summarySheet: $id('summarySheet'),
+  summaryTitle: $id('summaryTitle'),
+  summaryStats: $id('summaryStats'),
+  summarySync: $id('summarySync'),
+  summaryOpenDetailBtn: $id('summaryOpenDetailBtn'),
+  summaryExportCsvBtn: $id('summaryExportCsvBtn'),
+  summaryExportTxtBtn: $id('summaryExportTxtBtn'),
+  historyPanel: $id('historyPanel'),
+  historyBackBtn: $id('historyBackBtn'),
+  historyTitle: $id('historyTitle'),
+  historyRefreshBtn: $id('historyRefreshBtn'),
+  historyBody: $id('historyBody'),
+  toast: $id('toast'),
+};
+
+const DEFAULT_CHECKLIST = [
+  { id: 'farol', label: 'Farol ligado' },
+  { id: 'cinto', label: 'Cinto de segurança afivelado' },
+];
+const DEFAULT_REMINDERS = [
+  { id: 'agua', label: 'Beber água', afterMin: 60, repeatMin: 60 },
+  { id: 'pausa', label: 'Fazer uma pausa', afterMin: 120, repeatMin: 0 },
+];
+const DEFAULT_SETTINGS = {
+  visibility: 55,
+  sound: true,
+  voice: true,
+  volume: 0.8,
+  overspeedLimit: 120,
+  overspeedAlert: true,
+  alwaysRed: false,
+  checklist: DEFAULT_CHECKLIST,
+  reminders: DEFAULT_REMINDERS,
+  liveDefault: true,
+};
+const MAX_TRACK = 20000;
+const ACCEPT_ACCURACY = 60;
+const MOVING_SPEED = 2;
+
+function normalizeSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const num = (v, def, min, max) => (Number.isFinite(v) ? clamp(v, min, max) : def);
+  const checklist = Array.isArray(src.checklist)
+    ? src.checklist
+      .map((it, i) => ({
+        id: String(it?.id || `chk-${i}-${Date.now()}`).slice(0, 60),
+        label: String(it?.label || '').trim().slice(0, 120),
+      }))
+      .filter((it) => it.label)
+    : DEFAULT_CHECKLIST.map((it) => ({ ...it }));
+  const reminders = Array.isArray(src.reminders)
+    ? src.reminders
+      .map((it, i) => ({
+        id: String(it?.id || `rem-${i}-${Date.now()}`).slice(0, 60),
+        label: String(it?.label || '').trim().slice(0, 120),
+        afterMin: Number.isFinite(Number(it?.afterMin)) ? clamp(Number(it.afterMin), 1, 1440) : 60,
+        repeatMin: Number.isFinite(Number(it?.repeatMin)) ? clamp(Number(it.repeatMin), 0, 1440) : 0,
+      }))
+      .filter((it) => it.label)
+    : DEFAULT_REMINDERS.map((it) => ({ ...it }));
+  return {
+    visibility: num(Number(src.visibility), 55, 0, 100),
+    sound: src.sound !== false,
+    voice: src.voice !== false,
+    volume: num(Number(src.volume), 0.8, 0, 1),
+    overspeedLimit: num(Number(src.overspeedLimit), 120, 0, 400),
+    overspeedAlert: src.overspeedAlert !== false,
+    alwaysRed: src.alwaysRed === true,
+    checklist,
+    reminders,
+    liveDefault: src.liveDefault !== false,
   };
+}
 
-  const MAX_GAUGE = 200;
-  const CX = 160;
-  const CY = 160;
-  const ARC_R = 112;
-  const STORAGE_KEY = 'veloff.trip.v1';
-  const EARTH_R = 6371000;
-  const ACCEPT_ACCURACY = 60;
-  const MOVING_SPEED = 2;
-  const MAX_TRACK = 20000;
-  const HISTORY_MS = 60000;
-
-  const state = {
-    mode: 'idle',
-    accumulatedMs: 0,
-    movingMs: 0,
-    lastResume: 0,
-    distanceM: 0,
-    maxSpeed: 0,
-    maxPos: null,
-    maxTime: 0,
-    tripStart: 0,
-    track: [],
-    altitude: { min: null, max: null, up: 0, down: 0, last: null },
-    lastFix: null,
+const state = {
+  settings: normalizeSettings(null),
+  initialized: false,
+  netOnline: navigator.onLine,
+  speed: {
+    has: false,
     smoothed: 0,
-    hasSpeed: false,
+    lastFix: null,
     heading: null,
     currentAlt: null,
     currentAcc: null,
-    watchId: null,
-    wakeLock: null,
-    history: [],
-    lastPersist: 0,
+  },
+  overspeed: false,
+  lastOverspeedAlertAt: 0,
+  watchId: null,
+  wakeLock: null,
+  activeTrip: null,
+  activePoints: [],
+  activeEvents: [],
+  pendingRecords: [],
+  nextSeq: 1,
+  chunkOrder: 1,
+  lastFlush: 0,
+  lastTripPersist: 0,
+  lastLivePush: 0,
+  lastSyncStatusUpdate: 0,
+  lastCityCheck: null,
+  cityCandidate: null,
+  cityBusy: false,
+  currentCity: null,
+  destResults: [],
+  searchSeq: 0,
+  selectedDestination: null,
+  syncPromise: null,
+  flushBusy: false,
+  persistBusy: false,
+  historyView: 'list',
+  historyTripId: null,
+  historyTrips: [],
+  detailData: null,
+  detailMap: null,
+  detailLoading: false,
+  summaryData: null,
+  reminderSavePending: false,
+};
+
+let toastTimer = null;
+let bannerTimer = null;
+let deferredPrompt = null;
+let startTripBusy = false;
+let activeSheetId = null;
+
+const toRad = (d) => (d * Math.PI) / 180;
+
+function showToast(msg, ms = 2600) {
+  if (!msg) return;
+  el.toast.textContent = msg;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
+}
+
+function showBanner(text, ms = 5000) {
+  if (!text) return;
+  el.audioBanner.textContent = text;
+  el.audioBanner.classList.remove('hidden');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => el.audioBanner.classList.add('hidden'), ms);
+}
+
+function vibrate(pattern) {
+  if (navigator.vibrate) {
+    try { navigator.vibrate(pattern); } catch { /* ignore */ }
+  }
+}
+
+function announce(text, { kind = 'alert', interrupt = false } = {}) {
+  if (!text) return;
+  showBanner(text, Math.max(4800, Math.min(10000, text.length * 75)));
+  const volume = state.settings.volume;
+  if (volume <= 0) return;
+  if (state.settings.sound) audio.chime(kind, volume);
+  if (state.settings.voice) audio.speak(text, { volume, interrupt });
+}
+
+function setGps(status, text) {
+  el.gpsPill.className = `pill pill-${status}`;
+  el.gpsPillText.textContent = text;
+}
+
+function updateNet() {
+  state.netOnline = navigator.onLine;
+  const on = state.netOnline;
+  el.netPill.textContent = on ? 'ONLINE' : 'OFFLINE';
+  el.netPill.className = `pill ${on ? 'pill-on' : 'pill-off'}`;
+}
+
+function autoTripName(ms = Date.now()) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `Trajeto ${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function stripRuntime(trip) {
+  const copy = JSON.parse(JSON.stringify(trip));
+  for (const key of Object.keys(copy)) {
+    if (key.startsWith('_')) delete copy[key];
+  }
+  return copy;
+}
+
+function tripElapsed(trip) {
+  if (!trip) return 0;
+  if (trip.status === 'active') {
+    return (trip.activeMs || 0) + Math.max(0, Date.now() - (trip.resumeAt || Date.now()));
+  }
+  return trip.elapsedMs ?? trip.activeMs ?? 0;
+}
+
+function touchTiming(trip) {
+  if (!trip || trip.status !== 'active') return;
+  const elapsed = tripElapsed(trip);
+  trip.activeMs = elapsed;
+  trip.elapsedMs = elapsed;
+  trip.resumeAt = Date.now();
+}
+
+function tripAvg(trip) {
+  const elapsed = tripElapsed(trip);
+  return elapsed > 1000 ? (trip.distanceM / (elapsed / 1000)) * 3.6 : 0;
+}
+
+function shareUrl(token) {
+  if (!token) return '';
+  if (location.protocol === 'http:' || location.protocol === 'https:') return `${location.origin}/live/${token}`;
+  return `/live/${token}`;
+}
+
+function shareIsActive(trip) {
+  if (!trip?.shareToken) return false;
+  if (trip.shareExpiresAt && trip.shareExpiresAt <= Date.now()) return false;
+  return true;
+}
+
+/* ---------- Visibilidade ---------- */
+
+function applyVisibility(value, persist = true) {
+  const v = clamp(Number(value) || 0, 0, 100);
+  root.style.setProperty('--vis-scale', (0.9 + (0.32 * v) / 100).toFixed(3));
+  document.body.classList.toggle('sun-mode', v >= 72);
+  el.visFill.style.height = `${v}%`;
+  el.visThumb.style.bottom = `${v}%`;
+  el.visValue.textContent = String(Math.round(v));
+  el.visibilityRail.setAttribute('aria-valuenow', String(Math.round(v)));
+  state.settings.visibility = v;
+  if (persist) persistSettingsSoon();
+}
+
+const persistSettingsSoon = debounce(() => {
+  setMeta('settings', state.settings).catch(() => {});
+}, 250);
+
+function visibilityFromPointer(clientY) {
+  const rect = el.visTrack.getBoundingClientRect();
+  const ratio = 1 - (clientY - rect.top) / Math.max(1, rect.height);
+  return clamp(ratio * 100, 0, 100);
+}
+
+function bindVisibilityRail() {
+  let dragging = false;
+  el.visibilityRail.addEventListener('pointerdown', (e) => {
+    if (e.button != null && e.button !== 0) return;
+    dragging = true;
+    e.preventDefault();
+    try { el.visibilityRail.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    applyVisibility(visibilityFromPointer(e.clientY));
+  });
+  el.visibilityRail.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    applyVisibility(visibilityFromPointer(e.clientY));
+  });
+  const stop = () => { dragging = false; };
+  el.visibilityRail.addEventListener('pointerup', stop);
+  el.visibilityRail.addEventListener('pointercancel', stop);
+  el.visibilityRail.addEventListener('keydown', (e) => {
+    let next = state.settings.visibility;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next += 5;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next -= 5;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = 100;
+    else return;
+    e.preventDefault();
+    applyVisibility(next);
+  });
+}
+
+/* ---------- Aparência do velocímetro ---------- */
+
+function updateSpeedAppearance(speed) {
+  const limit = state.settings.overspeedLimit;
+  const wasOver = state.overspeed;
+  if (limit > 0 && speed >= limit) state.overspeed = true;
+  else if (limit <= 0 || speed < limit - 5) state.overspeed = false;
+
+  const red = state.overspeed || state.settings.alwaysRed;
+  root.style.setProperty('--speed-color', red ? '#ff2f43' : '#f4f7ff');
+  root.style.setProperty('--speed-glow', red ? 'rgba(255, 47, 67, 0.5)' : 'rgba(0, 245, 255, 0.35)');
+  el.speedStage.classList.toggle('overspeed', state.overspeed);
+  return { wasOver, isOver: state.overspeed };
+}
+
+function renderSpeed(kmh) {
+  const safe = clampNum(kmh);
+  el.speedValue.textContent = String(Math.round(safe));
+}
+
+/* ---------- Sheets ---------- */
+
+function openSheet(id) {
+  closeSheets();
+  activeSheetId = id;
+  el.overlay.classList.remove('hidden');
+  const sheet = $id(id);
+  if (sheet) sheet.classList.remove('hidden');
+}
+
+function closeSheets() {
+  activeSheetId = null;
+  el.overlay.classList.add('hidden');
+  for (const sheet of document.querySelectorAll('.sheet')) sheet.classList.add('hidden');
+}
+
+function renderStartPreview() {
+  const chk = state.settings.checklist;
+  const rem = state.settings.reminders;
+  const lines = [];
+  lines.push(chk.length ? `Checklist: ${chk.map((c) => c.label).join('; ')}.` : 'Checklist: nenhum item configurado.');
+  if (rem.length) {
+    lines.push('Lembretes: ' + rem.map((r) => {
+      const repeat = r.repeatMin > 0 ? `, repetir a cada ${r.repeatMin} min` : '';
+      return `${r.label} após ${r.afterMin} min${repeat}`;
+    }).join('; ') + '.');
+  } else {
+    lines.push('Lembretes: nenhum configurado.');
+  }
+  el.startChecklistPreview.textContent = lines.join('\n');
+}
+
+function resetDestSearch() {
+  state.destResults = [];
+  state.selectedDestination = null;
+  el.destResults.innerHTML = '';
+  el.destResults.classList.add('hidden');
+  el.destSelected.innerHTML = '';
+  el.destSelected.classList.add('hidden');
+  el.destClearBtn.classList.add('hidden');
+  el.destInput.value = '';
+}
+
+function openStartSheet() {
+  if (state.activeTrip) {
+    openTripSheet();
+    return;
+  }
+  el.tripNameInput.value = autoTripName();
+  resetDestSearch();
+  el.liveCheck.checked = state.settings.liveDefault;
+  el.startError.classList.add('hidden');
+  el.startError.textContent = '';
+  renderStartPreview();
+  openSheet('startSheet');
+  setTimeout(() => { try { el.destInput.focus({ preventScroll: true }); } catch { /* ignore */ } }, 120);
+}
+
+function renderDestResults(results) {
+  el.destResults.innerHTML = '';
+  if (!results.length) {
+    el.destResults.classList.add('hidden');
+    return;
+  }
+  results.forEach((r, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-result';
+    const b = document.createElement('b');
+    b.textContent = r.name || r.displayName;
+    const small = document.createElement('small');
+    small.textContent = r.displayName || '';
+    btn.append(b, small);
+    btn.addEventListener('click', () => {
+      state.selectedDestination = r;
+      el.destInput.value = r.name || r.displayName || '';
+      el.destSelected.innerHTML = '';
+      const strong = document.createElement('strong');
+      strong.textContent = r.name || r.displayName;
+      const span = document.createElement('span');
+      span.textContent = ` — ${r.displayName || ''}`;
+      el.destSelected.append(strong, span);
+      el.destSelected.classList.remove('hidden');
+      el.destClearBtn.classList.remove('hidden');
+      el.destResults.classList.add('hidden');
+    });
+    el.destResults.appendChild(btn);
+  });
+  el.destResults.classList.remove('hidden');
+}
+
+const runDestSearch = debounce(async () => {
+  const q = el.destInput.value.trim();
+  state.selectedDestination = null;
+  el.destSelected.classList.add('hidden');
+  el.destClearBtn.classList.toggle('hidden', !q);
+  if (q.length < 2) {
+    state.destResults = [];
+    el.destResults.classList.add('hidden');
+    return;
+  }
+  if (!navigator.onLine) {
+    renderDestResults([]);
+    return;
+  }
+  const seq = ++state.searchSeq;
+  try {
+    const results = await searchPlaces(q);
+    if (seq !== state.searchSeq) return;
+    state.destResults = results;
+    renderDestResults(results);
+  } catch {
+    if (seq !== state.searchSeq) return;
+    state.destResults = [];
+    renderDestResults([]);
+  }
+}, 420);
+
+function openTripSheet() {
+  if (!state.activeTrip) {
+    openStartSheet();
+    return;
+  }
+  renderTripSheet();
+  openSheet('tripSheet');
+}
+
+function shareControlsHtml(trip, compact = false) {
+  if (shareIsActive(trip)) {
+    const url = shareUrl(trip.shareToken);
+    const exp = trip.shareExpiresAt ? `Válido até ${fmtDateTime(trip.shareExpiresAt)}` : 'Sem expiração';
+    return `
+      <div class="field-hint">${escapeHtml(exp)}</div>
+      <div class="share-row">
+        <input type="text" readonly value="${escapeHtml(url)}" aria-label="Link ao vivo" ${compact ? 'id="detailShareInput"' : 'id="sheetShareInput"'}>
+        <button class="mini-btn" type="button" data-share-action="copy">Copiar</button>
+        <a class="mini-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener">Abrir</a>
+        <button class="mini-btn danger" type="button" data-share-action="revoke">Cancelar link</button>
+      </div>`;
+  }
+  return `
+    <div class="field-hint">${trip.wantShare ? 'Link será criado assim que houver internet.' : 'Crie um link secreto para acompanhar velocidade, cidade, progresso e replay.'}</div>
+    <div class="share-row">
+      <select id="${compact ? 'detailShareHours' : 'sheetShareHours'}" class="mini-btn" aria-label="Duração do link">
+        <option value="24">24 h</option>
+        <option value="72" selected>72 h</option>
+        <option value="168">7 dias</option>
+        <option value="720">30 dias</option>
+      </select>
+      <button class="mini-btn" type="button" data-share-action="create">Gerar link ao vivo</button>
+    </div>`;
+}
+
+function renderShareBox() {
+  const trip = state.activeTrip;
+  if (!trip) {
+    el.shareBox.innerHTML = '';
+    return;
+  }
+  el.shareBox.innerHTML = shareControlsHtml(trip, false);
+}
+
+function renderTripSheet() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  el.tripSheetTitle.textContent = trip.name;
+  el.tripSheetKicker.textContent = trip.status === 'paused' ? 'TRAJETO PAUSADO' : 'TRAJETO ATIVO';
+  el.pauseBtn.textContent = trip.status === 'paused' ? 'RETOMAR' : 'PAUSAR';
+  refreshTripSheetLive();
+  renderShareBox();
+}
+
+function progressText(trip) {
+  if (!trip.destinationName) return { label: 'Sem destino definido', hasProgress: false };
+  if (Number.isFinite(trip.progressFrac)) {
+    const pct = Math.round(clamp(trip.progressFrac, 0, 1) * 100);
+    const approx = trip.progressStraight ? ' · linha reta (aprox.)' : '';
+    return { label: `${trip.destinationName}${approx}`, hasProgress: true, pct };
+  }
+  return { label: `${trip.destinationName} · progresso após calcular rota`, hasProgress: false };
+}
+
+function progressHtml(trip) {
+  if (!trip.destinationName) {
+    return '<div class="field-hint">Nenhum destino definido para este trajeto. A viagem segue registrando normalmente.</div>';
+  }
+  if (!Number.isFinite(trip.progressFrac)) {
+    return `<div class="row"><span>Destino</span><b>${escapeHtml(trip.destinationName)}</b></div>
+      <div class="field-hint">O progresso aparece quando houver rota calculada ou posição inicial e destino com coordenadas.</div>`;
+  }
+  const pct = Math.round(clamp(trip.progressFrac, 0, 1) * 100);
+  const remaining = fmtDistance(trip.remainingM || 0);
+  const eta = Number.isFinite(trip.etaS) ? fmtEta(trip.etaS) : '—';
+  const approx = trip.progressStraight ? ' (linha reta)' : '';
+  return `
+    <div class="row"><span>Destino</span><b>${escapeHtml(trip.destinationName)}</b></div>
+    <div class="row"><span>Progresso${approx}</span><b>${pct}%</b></div>
+    <div class="progress-track"><div class="progress-bar" style="width:${pct}%"></div></div>
+    <div class="row"><span>Restam ${remaining}</span><span>Chegada em ~${eta}</span></div>`;
+}
+
+function reminderRowsHtml(trip) {
+  const cfg = trip.settings || {};
+  const elapsedMin = tripElapsed(trip) / 60000;
+  const fired = trip.firedReminders || {};
+  const rows = [];
+  for (const item of cfg.checklist || []) {
+    rows.push(`<div><span class="done">✓</span> ${escapeHtml(item.label)} <span class="field-hint">(falado no início)</span></div>`);
+  }
+  for (const r of cfg.reminders || []) {
+    const count = fired[r.id] || 0;
+    const repeat = Number(r.repeatMin) > 0;
+    let status = '';
+    if (!repeat && count > 0) {
+      status = '<span class="done">concluído</span>';
+    } else {
+      const nextAt = r.afterMin + (repeat ? count * r.repeatMin : 0);
+      const left = Math.max(0, nextAt - elapsedMin);
+      status = nextAt <= elapsedMin ? '<span class="pending">agora</span>' : `<span class="pending">em ${Math.ceil(left)} min</span>`;
+    }
+    rows.push(`<div>${escapeHtml(r.label)} · ${status}</div>`);
+  }
+  if (!rows.length) return '<div class="field-hint">Sem checklist ou lembretes para esta viagem.</div>';
+  return rows.join('');
+}
+
+function refreshTripSheetLive() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  if (activeSheetId === 'tripSheet') {
+    const elapsed = tripElapsed(trip);
+    const avg = tripAvg(trip);
+    const city = cityLabel(trip.currentCity || state.currentCity);
+    el.sheetTripStatus.innerHTML = `
+      <div class="big">${fmtDuration(elapsed)}</div>
+      <div>${fmtDistance(trip.distanceM || 0)} · média ${fmt1(avg)} km/h · máx ${fmt1(trip.maxSpeedKmh || 0)} km/h</div>
+      <div>${city ? `Localidade: <b>${escapeHtml(city)}</b>` : 'Localidade: aguardando internet'}</div>
+      <div>${trip.status === 'paused' ? 'Pausado — retome para continuar a gravação.' : 'Gravando pontos e salvando em TXT.'}</div>`;
+    el.sheetProgress.innerHTML = progressHtml(trip);
+    el.sheetReminders.innerHTML = reminderRowsHtml(trip);
+  }
+}
+
+/* ---------- Ações de compartilhamento ---------- */
+
+async function copyText(text) {
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+
+async function ensureShareIfNeeded(trip) {
+  if (!trip || !trip.wantShare || !navigator.onLine) return;
+  if (shareIsActive(trip) || trip._shareBusy) return;
+  trip._shareBusy = true;
+  try {
+    await pushTripRemote(trip);
+    const { share } = await createShare(trip.id, 72);
+    trip.shareToken = share.token;
+    trip.shareExpiresAt = share.expiresAt;
+    await putTrip(stripRuntime(trip));
+    if (state.activeTrip?.id === trip.id) {
+      state.activeTrip.shareToken = share.token;
+      state.activeTrip.shareExpiresAt = share.expiresAt;
+      if (activeSheetId === 'tripSheet') renderShareBox();
+    }
+    if (state.detailData?.trip.id === trip.id) {
+      state.detailData.trip.shareToken = share.token;
+      state.detailData.trip.shareExpiresAt = share.expiresAt;
+      if (state.historyView === 'detail') {
+        renderHistoryDetail(state.detailData);
+        initDetailMap(state.detailData);
+      }
+    }
+    showToast('Link ao vivo criado');
+  } catch {
+    /* sem internet ou servidor indisponível: tenta novamente depois */
+  } finally {
+    trip._shareBusy = false;
+  }
+}
+
+async function createShareNow(trip, hours = 72) {
+  if (!navigator.onLine) {
+    showToast('Sem internet para criar o link ao vivo');
+    return;
+  }
+  try {
+    if (!trip._remoteOnly) await pushTripRemote(trip);
+    const { share } = await createShare(trip.id, hours);
+    trip.shareToken = share.token;
+    trip.shareExpiresAt = share.expiresAt;
+    trip.wantShare = true;
+    if (!trip._remoteOnly) {
+      if (state.activeTrip?.id === trip.id) {
+        state.activeTrip.shareToken = share.token;
+        state.activeTrip.shareExpiresAt = share.expiresAt;
+        state.activeTrip.wantShare = true;
+        await putTrip(stripRuntime(state.activeTrip));
+        if (activeSheetId === 'tripSheet') renderShareBox();
+        if (navigator.onLine) pushLive(state.activeTrip, true);
+      } else {
+        const stored = await getTrip(trip.id);
+        if (stored) {
+          stored.shareToken = share.token;
+          stored.shareExpiresAt = share.expiresAt;
+          stored.wantShare = true;
+          await putTrip(stored);
+        }
+      }
+    }
+    if (state.detailData?.trip.id === trip.id) {
+      state.detailData.trip.shareToken = share.token;
+      state.detailData.trip.shareExpiresAt = share.expiresAt;
+      renderHistoryDetail(state.detailData);
+      initDetailMap(state.detailData);
+    }
+    showToast('Link ao vivo criado');
+  } catch (err) {
+    showToast(err.network ? 'Sem internet para criar o link' : (err.message || 'Não foi possível criar o link'));
+  }
+}
+
+async function revokeShareNow(trip) {
+  if (!navigator.onLine) {
+    showToast('Sem internet para cancelar o link');
+    return;
+  }
+  try {
+    await revokeShare(trip.id);
+    trip.shareToken = null;
+    trip.shareExpiresAt = null;
+    trip.wantShare = false;
+    if (!trip._remoteOnly) {
+      if (state.activeTrip?.id === trip.id) {
+        state.activeTrip.shareToken = null;
+        state.activeTrip.shareExpiresAt = null;
+        state.activeTrip.wantShare = false;
+        await putTrip(stripRuntime(state.activeTrip));
+        if (activeSheetId === 'tripSheet') renderShareBox();
+      } else {
+        const stored = await getTrip(trip.id);
+        if (stored) {
+          stored.shareToken = null;
+          stored.shareExpiresAt = null;
+          stored.wantShare = false;
+          await putTrip(stored);
+        }
+      }
+    }
+    if (state.detailData?.trip.id === trip.id) {
+      state.detailData.trip.shareToken = null;
+      state.detailData.trip.shareExpiresAt = null;
+      state.detailData.trip.wantShare = false;
+      renderHistoryDetail(state.detailData);
+      initDetailMap(state.detailData);
+    }
+    showToast('Link ao vivo cancelado');
+  } catch (err) {
+    showToast(err.network ? 'Sem internet para cancelar o link' : (err.message || 'Não foi possível cancelar o link'));
+  }
+}
+
+async function handleShareAction(action, container, trip) {
+  if (action === 'create') {
+    const select = container.querySelector('select');
+    await createShareNow(trip, Number(select?.value) || 72);
+  } else if (action === 'copy') {
+    const input = container.querySelector('input[readonly]');
+    const ok = await copyText(input?.value || '');
+    showToast(ok ? 'Link copiado' : 'Não foi possível copiar');
+  } else if (action === 'revoke') {
+    await revokeShareNow(trip);
+  }
+}
+
+/* ---------- HUD / status ---------- */
+
+function cityLabel(city) {
+  if (!city?.name) return '';
+  return city.state ? `${city.name} · ${city.state}` : city.name;
+}
+
+function renderCityPill() {
+  const label = cityLabel(state.currentCity);
+  if (!label) {
+    el.cityPill.classList.add('hidden');
+    el.cityPill.textContent = '';
+    return;
+  }
+  el.cityPill.textContent = label;
+  el.cityPill.classList.remove('hidden');
+}
+
+function renderTripHUD() {
+  const trip = state.activeTrip;
+  if (!trip) {
+    el.tripStrip.classList.add('hidden');
+    el.hudHint.textContent = 'Toque na velocidade para iniciar um trajeto';
+    el.hudHint.classList.remove('hidden');
+    return;
+  }
+  el.hudHint.classList.add('hidden');
+  el.tripStrip.classList.remove('hidden');
+  el.tripNameMini.textContent = trip.name;
+  el.tripStatusMini.textContent = trip.status === 'paused' ? 'PAUSADO' : 'GRAVANDO';
+  el.tripStatusMini.classList.toggle('paused', trip.status === 'paused');
+  const prog = progressText(trip);
+  el.tripDestMini.textContent = prog.label;
+  if (prog.hasProgress) {
+    el.tripRemainMini.textContent = `${fmtDistance(trip.remainingM || 0)} · ${prog.pct}%`;
+    el.tripProgressWrap.classList.remove('hidden');
+    el.tripProgressBar.style.width = `${prog.pct}%`;
+    el.tripEtaMini.textContent = Number.isFinite(trip.etaS) ? `Chega em ~${fmtEta(trip.etaS)}` : '';
+  } else {
+    el.tripRemainMini.textContent = '';
+    el.tripProgressWrap.classList.add('hidden');
+    el.tripProgressBar.style.width = '0%';
+    el.tripEtaMini.textContent = '';
+  }
+  el.tripElapsedMini.textContent = fmtDuration(tripElapsed(trip));
+  const city = cityLabel(state.currentCity || trip.currentCity);
+  el.tripCityMini.textContent = city;
+}
+
+function renderHistorySyncPill(status) {
+  if (!status) return;
+  const hasIssue = status.blocked > 0 || !!status.error;
+  if (status.pending === 0 && status.pendingDeletes === 0) {
+    el.syncPill.classList.add('hidden');
+    el.syncPill.classList.remove('ok');
+    el.syncPill.removeAttribute('title');
+    return;
+  }
+  el.syncPill.classList.remove('hidden');
+  if (status.blocked > 0) {
+    el.syncPill.textContent = `ERRO SYNC · ${status.blocked}`;
+    el.syncPill.title = status.error || 'Falha ao enviar bloco';
+  } else if (!state.netOnline) {
+    el.syncPill.textContent = `OFFLINE · ${status.pending} na fila`;
+    el.syncPill.title = 'Dados salvos em TXT no aparelho; serão enviados ao conectar';
+  } else if (hasIssue) {
+    el.syncPill.textContent = `NOVA TENTATIVA · ${status.pending}`;
+    el.syncPill.title = status.error || 'Aguardando nova tentativa';
+  } else {
+    el.syncPill.textContent = `ENVIANDO · ${status.pending}`;
+    el.syncPill.title = 'Sincronizando com o servidor';
+  }
+}
+
+async function updateSyncStatus() {
+  state.lastSyncStatusUpdate = Date.now();
+  try {
+    const status = await getOutboxStatus();
+    renderHistorySyncPill(status);
+    updateSummarySync(status);
+  } catch { /* ignore */ }
+}
+
+function updateSummarySync(status) {
+  if (!state.summaryData || activeSheetId !== 'summarySheet') return;
+  const trip = state.summaryData.trip;
+  if (!status) return;
+  const pending = status.tripIds.includes(trip.id) || status.pending > 0;
+  if (status.blocked > 0) {
+    el.summarySync.textContent = `Alguns blocos falharam no envio: ${status.error || 'verifique o servidor'}. O TXT local foi preservado.`;
+  } else if (pending && !state.netOnline) {
+    el.summarySync.textContent = 'Salvo em TXT no aparelho. O envio ao servidor acontece quando a internet voltar.';
+  } else if (pending) {
+    el.summarySync.textContent = 'Salvo no aparelho e enviando ao servidor…';
+  } else {
+    el.summarySync.textContent = 'Trajeto salvo e sincronizado com o servidor.';
+    if (trip.shareToken && shareIsActive(trip)) {
+      el.summarySync.textContent += ' O link ao vivo já mostra o replay.';
+    }
+  }
+}
+
+/* ---------- Persistência do trajeto ativo ---------- */
+
+async function writeTrip(trip) {
+  await putTrip(stripRuntime(trip));
+}
+
+async function persistActiveTrip(force = false) {
+  const trip = state.activeTrip;
+  if (!trip || state.persistBusy) return;
+  if (!force && Date.now() - state.lastTripPersist < 3000) return;
+  state.persistBusy = true;
+  state.lastTripPersist = Date.now();
+  try {
+    touchTiming(trip);
+    await writeTrip(trip);
+  } catch {
+    /* quota/IDB: tenta no próximo ciclo */
+  } finally {
+    state.persistBusy = false;
+  }
+}
+
+function addRecord(trip, record) {
+  record.seq = state.nextSeq++;
+  state.pendingRecords.push(record);
+  return record;
+}
+
+function recordEvent(trip, type, data = null) {
+  const t = Date.now();
+  const record = addRecord(trip, { type: 'event', t, eventType: type, data });
+  state.activeEvents.push({ seq: record.seq, t, type, data });
+  return record;
+}
+
+async function flushBuffer(trip = state.activeTrip) {
+  if (!trip) return false;
+  while (state.flushBusy) await new Promise((resolve) => setTimeout(resolve, 25));
+  if (!state.pendingRecords.length) return false;
+  state.flushBusy = true;
+  state.lastFlush = Date.now();
+  const batch = state.pendingRecords;
+  state.pendingRecords = [];
+  const order = state.chunkOrder++;
+  const id = `c-${String(order).padStart(6, '0')}-${Date.now().toString(36)}`;
+  const createdAt = Date.now();
+  const text = `${tripTxtHeader(trip)}\n${batch.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  try {
+    const points = batch
+      .filter((r) => r.type === 'point')
+      .map((r) => ({
+        seq: r.seq, t: r.t, lat: r.lat, lon: r.lon, alt: r.alt ?? null,
+        acc: r.acc ?? null, kmh: r.kmh ?? null, heading: r.heading ?? null, mark: r.mark === true,
+      }));
+    const events = batch
+      .filter((r) => r.type === 'event')
+      .map((r) => ({ seq: r.seq, t: r.t, type: r.eventType, data: r.data ?? null }));
+    await addPoints(trip.id, points);
+    await addEvents(trip.id, events);
+    const chunk = {
+      id, tripId: trip.id, order, createdAt, text, records: batch.length,
+      attempts: 0, error: null, uploadedAt: null, blocked: false,
+    };
+    await putChunk(chunk);
+    await writeChunkFile(trip.id, id, text);
+    state.lastFlush = Date.now();
+    return true;
+  } catch {
+    state.pendingRecords = batch.concat(state.pendingRecords);
+    state.chunkOrder = Math.min(state.chunkOrder, order);
+    showToast('Falha ao salvar bloco local — tentando novamente');
+    return false;
+  } finally {
+    state.flushBusy = false;
+  }
+}
+
+/* ---------- Sincronização e live ---------- */
+
+function buildLiveState(trip, overrides = {}) {
+  const fix = state.speed.lastFix;
+  const city = state.currentCity || trip.currentCity || null;
+  return {
+    lat: fix?.lat ?? null,
+    lon: fix?.lon ?? null,
+    speedKmh: Number.isFinite(overrides.speedKmh) ? overrides.speedKmh : state.speed.smoothed,
+    city: city?.name || null,
+    state: city?.state || null,
+    progress: Number.isFinite(trip.progressFrac) ? trip.progressFrac : null,
+    remainingM: Number.isFinite(trip.remainingM) ? trip.remainingM : null,
+    etaS: Number.isFinite(trip.etaS) ? trip.etaS : null,
+    distanceM: trip.distanceM || 0,
+    elapsedMs: tripElapsed(trip),
+    status: trip.status,
+    ...overrides,
+  };
+}
+
+async function pushLive(trip, force = false) {
+  if (!trip || !shareIsActive(trip) || !navigator.onLine) return;
+  if (!force && Date.now() - state.lastLivePush < 5000) return;
+  state.lastLivePush = Date.now();
+  try {
+    await postLiveState(trip.id, buildLiveState(trip));
+  } catch {
+    /* live é best-effort; os blocos TXT garantem o replay */
+  }
+}
+
+function requestSync(manual = false) {
+  if (state.syncPromise) {
+    if (manual) showToast('Sincronização já em andamento');
+    return state.syncPromise;
+  }
+  if (!navigator.onLine) {
+    updateSyncStatus();
+    if (manual) showToast('Sem internet — dados permanecem no TXT local');
+    return Promise.resolve({ offline: true, uploaded: 0 });
+  }
+  state.syncPromise = (async () => {
+    try {
+      const active = state.activeTrip;
+      if (active && active.wantShare) await ensureShareIfNeeded(active);
+      const res = await syncPending(() => {});
+      const pendingLive = await getMeta('pendingLive');
+      if (pendingLive?.tripId) {
+        const trip = await getTrip(pendingLive.tripId);
+        if (trip?.wantShare) await ensureShareIfNeeded(trip);
+        const updated = await getTrip(pendingLive.tripId);
+        if (updated && shareIsActive(updated)) {
+          try {
+            await postLiveState(updated.id, pendingLive.state);
+            await setMeta('pendingLive', null);
+          } catch { /* tenta na próxima sincronização */ }
+        } else if (!updated?.wantShare) {
+          await setMeta('pendingLive', null);
+        }
+      }
+      if (state.activeTrip && state.activeTrip.wantShare) {
+        await ensureShareIfNeeded(state.activeTrip);
+        await pushLive(state.activeTrip, true);
+      }
+      await updateSyncStatus();
+      if (state.summaryData) updateSummarySync(await getOutboxStatus());
+      if (state.historyView === 'list' && !el.historyPanel.classList.contains('hidden')) {
+        refreshHistoryList().catch(() => {});
+      }
+      if (manual) {
+        if (res.error) showToast(res.error.network ? 'Sem conexão com o servidor' : (res.error.message || 'Falha na sincronização'));
+        else if (res.uploaded > 0) showToast(`${res.uploaded} bloco(s) enviado(s) ao servidor`);
+        else showToast('Tudo sincronizado');
+      }
+      return res;
+    } catch (err) {
+      if (manual) showToast(err.network ? 'Sem conexão com o servidor' : (err.message || 'Falha na sincronização'));
+      await updateSyncStatus();
+      return { uploaded: 0, error: err };
+    } finally {
+      state.syncPromise = null;
+    }
+  })();
+  return state.syncPromise;
+}
+
+/* ---------- Cidade e progresso ---------- */
+
+async function maybeCheckCity(trip, fix) {
+  if (state.cityBusy || !navigator.onLine || trip.status !== 'active') return;
+  const now = Date.now();
+  const last = state.lastCityCheck;
+  if (last) {
+    const moved = haversine(last, fix);
+    const elapsed = now - last.t;
+    if (moved < 1500 && !(elapsed >= 90000 && moved >= 200)) return;
+  }
+  state.cityBusy = true;
+  state.lastCityCheck = { lat: fix.lat, lon: fix.lon, t: now };
+  try {
+    const place = await reverseGeocode(fix.lat, fix.lon);
+    if (!place?.name) return;
+    const current = state.currentCity || trip.currentCity;
+    if (!current) {
+      const city = { name: place.name, state: place.state || null };
+      state.currentCity = city;
+      trip.currentCity = city;
+      trip.cityLat = fix.lat;
+      trip.cityLon = fix.lon;
+      if (!Array.isArray(trip.cityVisits)) trip.cityVisits = [];
+      trip.cityVisits.push({ name: city.name, state: city.state, enteredAt: now });
+      renderCityPill();
+      renderTripHUD();
+      persistActiveTrip(true);
+      return;
+    }
+    if (place.name === current.name) {
+      state.cityCandidate = null;
+      return;
+    }
+    const cand = state.cityCandidate;
+    const cityDist = trip.cityLat != null && trip.cityLon != null
+      ? haversine({ lat: trip.cityLat, lon: trip.cityLon }, fix)
+      : 0;
+    const seen = cand && cand.name === place.name ? cand.count + 1 : 1;
+    state.cityCandidate = { name: place.name, state: place.state || null, count: seen };
+    if (seen < 2 && cityDist < 5000) return;
+
+    const previous = current;
+    const next = { name: place.name, state: place.state || null };
+    state.currentCity = next;
+    trip.currentCity = next;
+    trip.cityLat = fix.lat;
+    trip.cityLon = fix.lon;
+    if (!Array.isArray(trip.cityVisits)) trip.cityVisits = [];
+    trip.cityVisits.push({ name: next.name, state: next.state, enteredAt: now });
+    state.cityCandidate = null;
+    renderCityPill();
+    recordEvent(trip, 'city_enter', {
+      from: previous.name, city: next.name, state: next.state, lat: fix.lat, lon: fix.lon,
+    });
+    announce(`Acabamos de entrar em ${next.name}${next.state ? `, ${next.state}` : ''}.`, { kind: 'city', interrupt: false });
+    vibrate([25, 70, 25]);
+    persistActiveTrip(true);
+    flushBuffer(trip).then(() => requestSync());
+  } catch {
+    /* sem internet ou geocodificação indisponível: mantém a última cidade */
+  } finally {
+    state.cityBusy = false;
+  }
+}
+
+function refreshProgress(trip, fix, kmh) {
+  if (!fix) return;
+  if (trip.route?.points?.length >= 2) {
+    const p = progressOnRoute(trip.route.points, fix);
+    if (p) {
+      const prevMax = Number.isFinite(trip.progressM) ? trip.progressM : 0;
+      const progressM = Math.max(prevMax, p.progressM);
+      trip.progressM = progressM;
+      trip.progressFrac = clamp(progressM / p.totalM, 0, 1);
+      trip.remainingM = Math.max(0, p.totalM - progressM);
+      trip.progressTotalM = p.totalM;
+      trip.progressStraight = false;
+      trip.offRouteM = p.offRouteM;
+      trip.etaS = estimateEta(trip.remainingM, kmh, trip.route.durationS, p.totalM);
+      return;
+    }
+  }
+  if (trip.destinationLat != null && trip.destinationLon != null && trip.startLat != null && trip.startLon != null) {
+    const start = { lat: trip.startLat, lon: trip.startLon };
+    const dest = { lat: trip.destinationLat, lon: trip.destinationLon };
+    const p = straightProgress(start, dest, fix);
+    if (p) {
+      trip.progressM = p.progressM;
+      trip.progressFrac = p.fraction;
+      trip.remainingM = p.remainingM;
+      trip.progressTotalM = p.totalM;
+      trip.progressStraight = true;
+      trip.etaS = estimateEta(p.remainingM, kmh, null, p.totalM);
+    }
+  }
+}
+
+async function prepareRoute(trip) {
+  if (!trip || trip.route?.points?.length >= 2 || !navigator.onLine) return;
+  if (trip.destinationLat == null || trip.destinationLon == null) return;
+  if (trip._routeBusy) return;
+  const from = trip.startLat != null && trip.startLon != null
+    ? { lat: trip.startLat, lon: trip.startLon }
+    : (state.speed.lastFix ? { lat: state.speed.lastFix.lat, lon: state.speed.lastFix.lon } : null);
+  if (!from) return;
+  trip._routeBusy = true;
+  try {
+    const route = await requestRoute(from, { lat: trip.destinationLat, lon: trip.destinationLon });
+    if (!route?.points?.length) throw new Error('Rota vazia');
+    const points = downsampleRoute(route.points, 1800);
+    trip.route = {
+      provider: route.provider || 'osrm',
+      points,
+      distanceM: route.distanceM,
+      durationS: route.durationS,
+    };
+    trip.plannedDistanceM = route.distanceM;
+    trip.plannedDurationS = route.durationS;
+    trip.routeStatus = 'ready';
+    if (state.speed.lastFix) refreshProgress(trip, state.speed.lastFix, state.speed.smoothed);
+    if (state.activeTrip?.id === trip.id) {
+      renderTripHUD();
+      if (activeSheetId === 'tripSheet') refreshTripSheetLive();
+    }
+    await persistActiveTrip(true);
+    if (navigator.onLine) pushTripRemote(stripRuntime(trip)).catch(() => {});
+    showToast(`Rota calculada: ${fmtDistance(route.distanceM)} · ${fmtEta(route.durationS)}`);
+  } catch (err) {
+    trip.routeStatus = err.network ? 'offline' : 'error';
+    trip.routeError = err.message || 'Rota indisponível';
+    await persistActiveTrip(true);
+  } finally {
+    trip._routeBusy = false;
+  }
+}
+
+/* ---------- Lembretes e velocidade ---------- */
+
+function checkReminders(trip) {
+  if (!trip || trip.status !== 'active') return;
+  const cfg = trip.settings || {};
+  const reminders = cfg.reminders || [];
+  if (!reminders.length) return;
+  if (!trip.firedReminders) trip.firedReminders = {};
+  const elapsedMin = tripElapsed(trip) / 60000;
+  let changed = false;
+  for (const r of reminders) {
+    if (!(r.afterMin > 0) || elapsedMin < r.afterMin) continue;
+    const repeat = r.repeatMin > 0 ? r.repeatMin : 0;
+    const due = repeat ? Math.floor((elapsedMin - r.afterMin) / repeat) + 1 : 1;
+    const fired = trip.firedReminders[r.id] || 0;
+    if (due > fired) {
+      trip.firedReminders[r.id] = due;
+      changed = true;
+      recordEvent(trip, 'reminder_due', { id: r.id, label: r.label });
+      announce(`Lembrete: ${r.label}.`, { kind: 'reminder' });
+      vibrate([30, 80, 30]);
+    }
+  }
+  if (changed) {
+    persistActiveTrip(true);
+    flushBuffer(trip).then(() => requestSync());
+  }
+}
+
+function handleOverspeed(trip, speed) {
+  if (!state.overspeed) return;
+  if (!state.settings.overspeedAlert) return;
+  const now = Date.now();
+  if (now - state.lastOverspeedAlertAt < 15000) return;
+  state.lastOverspeedAlertAt = now;
+  const limit = Math.round(state.settings.overspeedLimit);
+  announce(`Atenção: velocidade acima de ${limit} quilômetros por hora.`, { kind: 'alert' });
+  vibrate([50, 80, 50]);
+  if (trip && trip.status === 'active') {
+    recordEvent(trip, 'speed_alert', { speedKmh: Math.round(speed), limit });
+  }
+}
+
+/* ---------- GPS ---------- */
+
+function maybeAddTrackPoint(trip, fix, kmh) {
+  if (!Array.isArray(state.activePoints)) state.activePoints = [];
+  if (state.activePoints.length >= MAX_TRACK) return false;
+  const last = state.activePoints[state.activePoints.length - 1];
+  if (last) {
+    const moved = haversine({ lat: last.lat, lon: last.lon }, fix);
+    const elapsed = (fix.t - last.t) / 1000;
+    if (moved < 1 && elapsed < 2) return false;
+  }
+  const record = addRecord(trip, {
+    type: 'point', t: fix.t, lat: fix.lat, lon: fix.lon, alt: fix.alt,
+    acc: fix.acc, kmh: Math.round(kmh * 10) / 10, heading: fix.heading, mark: false,
+  });
+  state.activePoints.push({
+    seq: record.seq, t: record.t, lat: record.lat, lon: record.lon, alt: record.alt,
+    acc: record.acc, kmh: record.kmh, heading: record.heading, mark: false,
+  });
+  return true;
+}
+
+function onPosition(pos) {
+  const c = pos.coords;
+  const t = pos.timestamp || Date.now();
+  const acc = Number.isFinite(c.accuracy) ? c.accuracy : 999;
+  const fix = {
+    lat: c.latitude,
+    lon: c.longitude,
+    alt: Number.isFinite(c.altitude) ? c.altitude : null,
+    acc,
+    t,
+    heading: Number.isFinite(c.heading) && c.heading >= 0 && c.heading <= 360 ? c.heading : null,
   };
 
-  let toastTimer = null;
-  let lastRecordToast = 0;
-  let deferredPrompt = null;
-
-  const toRad = (d) => (d * Math.PI) / 180;
-
-  const clampNum = (v) => Math.max(0, Number.isFinite(v) ? v : 0);
-
-  function fmt1(n) {
-    const v = Number.isFinite(n) ? n : 0;
-    return (Math.round(v * 10) / 10).toLocaleString('pt-BR', {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    });
-  }
-
-  function fmt2(n) {
-    const v = Number.isFinite(n) ? n : 0;
-    return v.toLocaleString('pt-BR', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  }
-
-  function fmtDuration(ms) {
-    const total = Math.max(0, Math.floor(ms / 1000));
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-
-  function haversine(a, b) {
-    const dLat = toRad(b.lat - a.lat);
-    const dLon = toRad(b.lon - a.lon);
-    const s =
-      Math.sin(dLat / 2) ** 2 +
-      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
-    return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(s)));
-  }
-
-  function bearing(a, b) {
-    const p1 = toRad(a.lat);
-    const p2 = toRad(b.lat);
-    const dl = toRad(b.lon - a.lon);
-    const y = Math.sin(dl) * Math.cos(p2);
-    const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
-    return (Math.atan2(y, x) * 180) / Math.PI;
-  }
-
-  function normHeading(h) {
-    return ((h % 360) + 360) % 360;
-  }
-
-  function showToast(msg, ms = 2400) {
-    el.toast.textContent = msg;
-    el.toast.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
-  }
-
-  function vibrate(pattern) {
-    if (navigator.vibrate) {
-      try { navigator.vibrate(pattern); } catch (_) { /* ignore */ }
-    }
-  }
-
-  function setGps(status, text) {
-    el.gpsPill.className = `pill pill-${status}`;
-    el.gpsPillText.textContent = text;
-  }
-
-  function updateNet() {
-    const on = navigator.onLine;
-    el.netPill.textContent = on ? 'ONLINE' : 'OFFLINE';
-    el.netPill.className = `pill ${on ? 'pill-on' : 'pill-off'}`;
-  }
-
-  function buildTicks() {
-    const frag = document.createDocumentFragment();
-    for (let v = 0; v <= MAX_GAUGE; v += 10) {
-      const major = v % 50 === 0;
-      const ang = toRad(135 + (270 * v) / MAX_GAUGE);
-      const cos = Math.cos(ang);
-      const sin = Math.sin(ang);
-      const rOuter = major ? 132 : 127;
-      const rInner = 123;
-      const line = document.createElementNS(SVG_NS, 'line');
-      line.setAttribute('x1', (CX + cos * rOuter).toFixed(2));
-      line.setAttribute('y1', (CY + sin * rOuter).toFixed(2));
-      line.setAttribute('x2', (CX + cos * rInner).toFixed(2));
-      line.setAttribute('y2', (CY + sin * rInner).toFixed(2));
-      line.setAttribute('class', `tick-line${major ? ' major' : ''}`);
-      frag.appendChild(line);
-      if (major) {
-        const text = document.createElementNS(SVG_NS, 'text');
-        text.setAttribute('x', (CX + cos * 142).toFixed(2));
-        text.setAttribute('y', (CY + sin * 142).toFixed(2));
-        text.setAttribute('class', 'tick-label');
-        text.textContent = String(v);
-        frag.appendChild(text);
-      }
-    }
-    el.gaugeTicks.appendChild(frag);
-  }
-
-  function renderSpeed(kmh) {
-    const safe = clampNum(kmh);
-    el.speedValue.textContent = String(Math.round(safe));
-    el.speedMs.textContent = fmt1(safe / 3.6);
-
-    const frac = Math.min(safe, MAX_GAUGE) / MAX_GAUGE;
-    el.gaugeProgress.style.strokeDashoffset = String(75 * (1 - frac));
-
-    const ang = toRad(135 + 270 * frac);
-    const tipX = CX + Math.cos(ang) * ARC_R;
-    const tipY = CY + Math.sin(ang) * ARC_R;
-    el.gaugeTip.setAttribute('cx', tipX.toFixed(2));
-    el.gaugeTip.setAttribute('cy', tipY.toFixed(2));
-    el.gaugeTip.style.opacity = safe > 0.6 ? '1' : '0';
-
-    const color =
-      safe < 60 ? '#00f5ff' : safe < 110 ? '#c6ff00' : safe < 160 ? '#ff8a00' : '#ff2bd6';
-    const glow =
-      safe < 60
-        ? 'rgba(0,245,255,.55)'
-        : safe < 110
-          ? 'rgba(198,255,0,.5)'
-          : safe < 160
-            ? 'rgba(255,138,0,.55)'
-            : 'rgba(255,43,214,.6)';
-    el.gaugeWrap.style.setProperty('--speed-color', color);
-    el.gaugeWrap.style.setProperty('--speed-glow', glow);
-  }
-
-  function updatePeakMarker() {
-    if (state.maxSpeed > 0) {
-      const frac = Math.min(state.maxSpeed, MAX_GAUGE) / MAX_GAUGE;
-      const ang = toRad(135 + 270 * frac);
-      const x = CX + Math.cos(ang) * ARC_R;
-      const y = CY + Math.sin(ang) * ARC_R;
-      el.peakMarker.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
-      el.peakMarker.classList.remove('is-hidden');
-    } else {
-      el.peakMarker.classList.add('is-hidden');
-    }
-  }
-
-  function updateCompass() {
-    if (state.heading == null) {
-      el.compass.classList.add('no-heading');
-      el.headingText.textContent = '—°';
-      return;
-    }
-    el.compass.classList.remove('no-heading');
-    el.compassArrow.setAttribute('transform', `rotate(${state.heading.toFixed(1)} 40 40)`);
-    el.headingText.textContent = `${Math.round(state.heading)}°`;
-  }
-
-  function updateRecordUI() {
-    const has = state.maxSpeed > 0 && state.maxPos;
-    el.recordSpeed.textContent = has ? `${fmt1(state.maxSpeed)} km/h` : '— km/h';
-    if (has) {
-      const p = state.maxPos;
-      const when = state.maxTime
-        ? new Date(state.maxTime).toLocaleTimeString('pt-BR', {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false,
-          })
-        : '—';
-      const alt = Number.isFinite(p.alt) ? ` · ${Math.round(p.alt)} m` : '';
-      el.recordInfo.innerHTML = `Lat ${p.lat.toFixed(5)} · Lon ${p.lon.toFixed(5)}<br><small>±${Math.round(p.acc || 0)} m · ${when}${alt}</small>`;
-      el.mapRecordLink.setAttribute(
-        'href',
-        `https://www.google.com/maps?q=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`
-      );
-    } else {
-      el.recordInfo.textContent = 'Ainda sem recorde registrado.';
-      el.mapRecordLink.removeAttribute('href');
-    }
-    el.copyRecordBtn.classList.toggle('is-disabled', !has);
-    el.mapRecordLink.classList.toggle('is-disabled', !has);
-  }
-
-  function elapsedMs() {
-    return state.accumulatedMs + (state.mode === 'running' ? Date.now() - state.lastResume : 0);
-  }
-
-  function updateStats() {
-    const elapsed = elapsedMs();
-    el.statTimeVal.textContent = fmtDuration(elapsed);
-    el.statMovingVal.textContent = fmtDuration(state.movingMs);
-
-    if (state.distanceM >= 1000) {
-      el.statDistVal.textContent = fmt2(state.distanceM / 1000);
-      el.statDistUnit.textContent = 'km';
-    } else {
-      el.statDistVal.textContent = String(Math.round(state.distanceM));
-      el.statDistUnit.textContent = 'm';
-    }
-
-    const avg = elapsed > 1000 ? (state.distanceM / (elapsed / 1000)) * 3.6 : 0;
-    const avgMove = state.movingMs > 1000 ? (state.distanceM / (state.movingMs / 1000)) * 3.6 : 0;
-    el.statAvgVal.textContent = fmt1(avg);
-    el.statAvgMoveVal.textContent = fmt1(avgMove);
-    el.statMaxVal.textContent = fmt1(state.maxSpeed);
-    el.peakBadge.textContent = String(Math.round(state.maxSpeed));
-
-    el.statAltVal.textContent = state.currentAlt == null ? '—' : String(Math.round(state.currentAlt));
-    el.statAccVal.textContent = state.currentAcc == null ? '—' : String(Math.round(state.currentAcc));
-
-    const a = state.altitude;
-    el.elevUp.textContent = `+${Math.round(a.up)} m`;
-    el.elevDown.textContent = `−${Math.round(a.down)} m`;
-    el.elevMax.textContent = a.max == null ? '—' : `${Math.round(a.max)} m`;
-    el.elevMin.textContent = a.min == null ? '—' : `${Math.round(a.min)} m`;
-    el.routePoints.textContent = `${state.track.length} pts`;
-  }
-
-  function updateModeUI() {
-    const mode = state.mode;
-    el.startBtn.classList.toggle('mode-running', mode === 'running');
-    el.startBtn.classList.toggle('mode-paused', mode === 'paused');
-    if (mode === 'running') {
-      el.startLabel.textContent = 'PAUSAR';
-      el.startIco.textContent = '❚❚';
-      el.runningHint.textContent = 'Registrando trajeto · mantenha o app aberto';
-    } else if (mode === 'paused') {
-      el.startLabel.textContent = 'RETOMAR';
-      el.startIco.textContent = '▶';
-      el.runningHint.textContent = 'Viagem pausada · toque em RETOMAR para continuar';
-    } else {
-      el.startLabel.textContent = 'INICIAR';
-      el.startIco.textContent = '▶';
-      el.runningHint.textContent = 'Pressione INICIAR para registrar seu trajeto';
-    }
-  }
-
-  function clearTripData() {
-    state.accumulatedMs = 0;
-    state.movingMs = 0;
-    state.lastResume = 0;
-    state.distanceM = 0;
-    state.maxSpeed = 0;
-    state.maxPos = null;
-    state.maxTime = 0;
-    state.tripStart = 0;
-    state.track = [];
-    state.altitude = { min: null, max: null, up: 0, down: 0, last: null };
-  }
-
-  function registerMax(kmh, fix) {
-    const prev = state.maxSpeed;
-    state.maxSpeed = kmh;
-    state.maxPos = { lat: fix.lat, lon: fix.lon, acc: fix.acc, alt: fix.alt };
-    state.maxTime = fix.t;
-    updatePeakMarker();
-    updateRecordUI();
-    el.recordCard.classList.remove('flash');
-    void el.recordCard.offsetWidth;
-    el.recordCard.classList.add('flash');
-
-    if (kmh >= 5) vibrate(35);
-    const now = Date.now();
-    const worthy =
-      kmh >= 5 &&
-      (prev === 0 ? kmh >= 10 : kmh - prev >= 1.5) &&
-      now - lastRecordToast > 2500;
-    if (worthy) {
-      lastRecordToast = now;
-      showToast(`Novo recorde: ${fmt1(kmh)} km/h`);
-    }
-  }
-
-  function updateAltitude(fix) {
-    if (fix.alt == null) return;
-    const a = state.altitude;
-    if (a.last != null) {
-      const diff = fix.alt - a.last;
-      if (diff > 0.6) {
-        a.up += diff;
-        a.last = fix.alt;
-      } else if (diff < -0.6) {
-        a.down += -diff;
-        a.last = fix.alt;
-      }
-    } else {
-      a.last = fix.alt;
-    }
-    if (a.min == null || fix.alt < a.min) a.min = fix.alt;
-    if (a.max == null || fix.alt > a.max) a.max = fix.alt;
-  }
-
-  function pushTrack(fix, kmh) {
-    if (state.track.length >= MAX_TRACK) return false;
-    const last = state.track[state.track.length - 1];
-    if (last) {
-      const moved = haversine({ lat: last.lat, lon: last.lon }, fix);
-      const elapsed = (fix.t - last.t) / 1000;
-      if (moved < 1 && elapsed < 2) return false;
-    }
-    state.track.push({
-      lat: fix.lat,
-      lon: fix.lon,
-      alt: fix.alt,
-      acc: fix.acc,
-      t: fix.t,
-      kmh: Math.round(kmh * 10) / 10,
-    });
-    return true;
-  }
-
-  function pruneHistory(now) {
-    while (state.history.length && now - state.history[0].t > HISTORY_MS + 2000) {
-      state.history.shift();
-    }
-  }
-
-  function onPosition(pos) {
-    const c = pos.coords;
-    const t = pos.timestamp || Date.now();
-    const acc = Number.isFinite(c.accuracy) ? c.accuracy : 999;
-    const fix = {
-      lat: c.latitude,
-      lon: c.longitude,
-      alt: Number.isFinite(c.altitude) ? c.altitude : null,
-      acc,
-      t,
-      heading:
-        Number.isFinite(c.heading) && c.heading >= 0 && c.heading <= 360 ? c.heading : null,
-    };
-
-    const prev = state.lastFix;
-    let dt = 0;
-    let calcSpeed = null;
-    if (prev) {
-      dt = (t - prev.t) / 1000;
-      if (dt > 0.2 && dt < 30) {
-        const d = haversine(prev, fix);
-        if (d < 500) {
-          const minMove = Math.max(1.2, acc * 0.25);
-          calcSpeed = d > minMove ? d / dt : 0;
-          if (fix.heading == null && d > 3 && dt > 0.5) {
-            fix.heading = normHeading(bearing(prev, fix));
-          }
-        }
-      }
-    }
-
-    let raw = null;
-    const gpsSpeed = Number.isFinite(c.speed) ? c.speed : null;
-    if (gpsSpeed != null && gpsSpeed >= 0 && gpsSpeed < 120) raw = gpsSpeed;
-    else if (calcSpeed != null && calcSpeed < 120) raw = calcSpeed;
-    if (raw == null) raw = 0;
-    if (acc > 80) raw = Math.min(raw, 8);
-
-    const kmhRaw = raw * 3.6;
-    if (!state.hasSpeed) {
-      state.smoothed = kmhRaw;
-      state.hasSpeed = true;
-    } else {
-      const alpha = kmhRaw < state.smoothed ? 0.7 : 0.55;
-      state.smoothed += (kmhRaw - state.smoothed) * alpha;
-    }
-    if (kmhRaw < 0.5 && state.smoothed < 5) state.smoothed = 0;
-    if (state.smoothed < 0.6) state.smoothed = 0;
-    const kmh = state.smoothed;
-
-    state.currentAlt = fix.alt;
-    state.currentAcc = acc;
-    if (fix.heading != null) state.heading = fix.heading;
-
-    renderSpeed(kmh);
-    updateCompass();
-
-    state.history.push({ t, kmh });
-    pruneHistory(t);
-
-    if (acc <= 20) setGps('ok', `GPS ativo · ±${Math.round(acc)} m`);
-    else if (acc <= 60) setGps('warn', `Sinal médio · ±${Math.round(acc)} m`);
-    else setGps('err', `Sinal fraco · ±${Math.round(acc)} m`);
-
-    let routeChanged = false;
-
-    if (state.mode === 'running' && prev && dt > 0.2 && dt < 30) {
-      const accepted = acc <= ACCEPT_ACCURACY;
+  const prev = state.speed.lastFix;
+  let dt = 0;
+  let calcSpeed = null;
+  if (prev) {
+    dt = (t - prev.t) / 1000;
+    if (dt > 0.2 && dt < 30) {
       const d = haversine(prev, fix);
-      if (accepted && d < 250) {
-        const stepSpeed = d / dt;
-        const minStep = Math.max(0.8, acc * 0.12);
-        if (stepSpeed < 90 && stepSpeed > 0.3 && d > minStep) {
-          state.distanceM += d;
-        }
+      if (d < 500) {
+        const minMove = Math.max(1.2, acc * 0.25);
+        calcSpeed = d > minMove ? d / dt : 0;
+        if (fix.heading == null && d > 3 && dt > 0.5) fix.heading = normHeading(bearing(prev, fix));
       }
-      if (kmh >= MOVING_SPEED) state.movingMs += Math.min(dt, 5) * 1000;
-      if (accepted) updateAltitude(fix);
-      if (accepted && pushTrack(fix, kmh)) routeChanged = true;
+    }
+  }
 
+  let raw = null;
+  const gpsSpeed = Number.isFinite(c.speed) ? c.speed : null;
+  if (gpsSpeed != null && gpsSpeed >= 0 && gpsSpeed < 130) raw = gpsSpeed;
+  else if (calcSpeed != null && calcSpeed < 130) raw = calcSpeed;
+  if (raw == null) raw = 0;
+  if (acc > 80) raw = Math.min(raw, 8);
+
+  const kmhRaw = raw * 3.6;
+  if (!state.speed.has) {
+    state.speed.smoothed = kmhRaw;
+    state.speed.has = true;
+  } else {
+    const alpha = kmhRaw < state.speed.smoothed ? 0.7 : 0.55;
+    state.speed.smoothed += (kmhRaw - state.speed.smoothed) * alpha;
+  }
+  if (kmhRaw < 0.5 && state.speed.smoothed < 5) state.speed.smoothed = 0;
+  if (state.speed.smoothed < 0.6) state.speed.smoothed = 0;
+  const kmh = state.speed.smoothed;
+
+  state.speed.currentAlt = fix.alt;
+  state.speed.currentAcc = acc;
+  if (fix.heading != null) state.speed.heading = fix.heading;
+
+  renderSpeed(kmh);
+  const { wasOver, isOver } = updateSpeedAppearance(kmh);
+  if (isOver && !wasOver) handleOverspeed(state.activeTrip, kmh);
+
+  if (acc <= 20) setGps('ok', `GPS ativo · ±${Math.round(acc)} m`);
+  else if (acc <= 60) setGps('warn', `Sinal médio · ±${Math.round(acc)} m`);
+  else setGps('err', `Sinal fraco · ±${Math.round(acc)} m`);
+
+  const trip = state.activeTrip;
+  if (trip && trip.status === 'active' && prev && dt > 0.2 && dt < 30) {
+    const accepted = acc <= ACCEPT_ACCURACY;
+    const d = haversine(prev, fix);
+    if (accepted && d < 250) {
+      const stepSpeed = d / dt;
+      const minStep = Math.max(0.8, acc * 0.12);
+      if (stepSpeed < 90 && stepSpeed > 0.3 && d > minStep) trip.distanceM += d;
+    }
+    if (kmh >= MOVING_SPEED) trip.movingMs += Math.min(dt, 5) * 1000;
+    if (accepted) {
       const margin = acc <= 25 ? 0.2 : acc <= 45 ? 2 : 5;
-      if (accepted && kmh >= 3 && kmh > state.maxSpeed + margin) {
-        registerMax(kmh, fix);
-        routeChanged = true;
-      }
-    }
-
-    state.lastFix = fix;
-
-    updateStats();
-    drawSpark();
-    if (routeChanged || state.mode === 'running') drawRoute();
-  }
-
-  function onGeoError(err) {
-    state.hasSpeed = false;
-    state.smoothed = 0;
-    if (err && err.code === 1) {
-      setGps('err', 'Localização bloqueada');
-      showToast('Permita o acesso à localização para usar o velocímetro', 3600);
-      if (state.mode === 'running') pauseTrip();
-      stopWatch();
-      el.speedValue.textContent = '0';
-      el.speedMs.textContent = '0,0';
-      renderSpeed(0);
-    } else if (err && err.code === 3) {
-      setGps('warn', 'GPS sem resposta');
-    } else {
-      setGps('warn', 'Sem sinal de GPS');
-    }
-  }
-
-  function startWatch() {
-    if (state.watchId != null) return;
-    if (!('geolocation' in navigator)) {
-      setGps('err', 'Geolocalização indisponível');
-      showToast('Este navegador não suporta geolocalização');
-      return;
-    }
-    state.watchId = navigator.geolocation.watchPosition(onPosition, onGeoError, {
-      enableHighAccuracy: true,
-      maximumAge: 0,
-      timeout: 12000,
-    });
-  }
-
-  function stopWatch() {
-    if (state.watchId != null) {
-      navigator.geolocation.clearWatch(state.watchId);
-      state.watchId = null;
-    }
-  }
-
-  async function acquireWakeLock() {
-    if (state.wakeLock || !('wakeLock' in navigator)) return;
-    try {
-      state.wakeLock = await navigator.wakeLock.request('screen');
-      state.wakeLock.addEventListener('release', () => {
-        state.wakeLock = null;
-      });
-    } catch (_) {
-      state.wakeLock = null;
-    }
-  }
-
-  function releaseWakeLock() {
-    if (state.wakeLock) {
-      try { state.wakeLock.release(); } catch (_) { /* ignore */ }
-      state.wakeLock = null;
-    }
-  }
-
-  function handleStartClick() {
-    if (state.mode === 'running') {
-      pauseTrip();
-      return;
-    }
-    if (state.mode === 'paused') {
-      resumeTrip();
-      return;
-    }
-    clearTripData();
-    state.mode = 'running';
-    state.tripStart = Date.now();
-    state.lastResume = Date.now();
-    state.lastFix = null;
-    startWatch();
-    acquireWakeLock();
-    updateModeUI();
-    updateStats();
-    updatePeakMarker();
-    updateRecordUI();
-    drawRoute();
-    saveTrip();
-    showToast('Viagem iniciada');
-    vibrate(25);
-  }
-
-  function pauseTrip() {
-    if (state.mode !== 'running') return;
-    state.accumulatedMs += Date.now() - state.lastResume;
-    state.lastResume = 0;
-    state.mode = 'paused';
-    releaseWakeLock();
-    updateModeUI();
-    updateStats();
-    saveTrip();
-    showToast('Viagem pausada');
-  }
-
-  function resumeTrip() {
-    if (state.mode !== 'paused') return;
-    state.mode = 'running';
-    state.lastResume = Date.now();
-    state.lastFix = null;
-    startWatch();
-    acquireWakeLock();
-    updateModeUI();
-    saveTrip();
-    showToast('Viagem retomada');
-    vibrate(20);
-  }
-
-  function resetTrip() {
-    const had =
-      state.mode !== 'idle' ||
-      state.distanceM > 0 ||
-      state.accumulatedMs > 0 ||
-      state.track.length > 0;
-    state.mode = 'idle';
-    clearTripData();
-    releaseWakeLock();
-    try { localStorage.removeItem(STORAGE_KEY); } catch (_) { /* ignore */ }
-    updateModeUI();
-    updateStats();
-    updatePeakMarker();
-    updateRecordUI();
-    drawRoute();
-    if (had) showToast('Viagem zerada');
-  }
-
-  function markPoint() {
-    if (state.mode !== 'running') {
-      showToast('Inicie a viagem para marcar pontos');
-      return;
-    }
-    if (!state.lastFix) {
-      showToast('Aguardando sinal de GPS');
-      return;
-    }
-    if (state.track.length >= MAX_TRACK) {
-      showToast('Limite de pontos atingido');
-      return;
-    }
-    const f = state.lastFix;
-    state.track.push({
-      lat: f.lat,
-      lon: f.lon,
-      alt: f.alt,
-      acc: f.acc,
-      t: Date.now(),
-      kmh: Math.round(state.smoothed * 10) / 10,
-      mark: true,
-    });
-    drawRoute();
-    updateStats();
-    showToast('Ponto marcado');
-    vibrate(15);
-  }
-
-  function setupCanvas(canvas) {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (!w || !h) return null;
-    const targetW = Math.round(w * dpr);
-    const targetH = Math.round(h * dpr);
-    if (canvas.width !== targetW || canvas.height !== targetH) {
-      canvas.width = targetW;
-      canvas.height = targetH;
-    }
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    return { ctx, w, h };
-  }
-
-  function drawSpark() {
-    const c = setupCanvas(el.spark);
-    if (!c) return;
-    const { ctx, w, h } = c;
-    ctx.clearRect(0, 0, w, h);
-
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(120,140,255,.1)';
-    for (let i = 1; i < 4; i++) {
-      const y = Math.round((h * i) / 4) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-
-    const now = Date.now();
-    const hist = state.history;
-    pruneHistory(now);
-
-    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-
-    if (hist.length < 2) {
-      ctx.fillStyle = 'rgba(143,152,196,.65)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('AGUARDANDO DADOS DE VELOCIDADE…', w / 2, h / 2);
-      return;
-    }
-
-    let maxV = 20;
-    for (const p of hist) if (p.kmh > maxV) maxV = p.kmh;
-    maxV = Math.max(20, Math.ceil((maxV * 1.15) / 10) * 10);
-
-    const padL = 40;
-    const padR = 12;
-    const padT = 12;
-    const padB = 14;
-    const plotW = w - padL - padR;
-    const plotH = h - padT - padB;
-    const xOf = (t) => padL + plotW * (1 - (now - t) / HISTORY_MS);
-    const yOf = (v) => padT + plotH * (1 - Math.min(v, maxV) / maxV);
-
-    const visible = hist.filter((p) => xOf(p.t) >= padL - 4);
-    if (visible.length < 2) {
-      ctx.fillStyle = 'rgba(143,152,196,.65)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('AGUARDANDO DADOS DE VELOCIDADE…', w / 2, h / 2);
-      return;
-    }
-
-    const first = visible[0];
-    const last = visible[visible.length - 1];
-    const firstX = xOf(first.t);
-    const lastX = xOf(last.t);
-    const lastY = yOf(last.kmh);
-
-    const trace = () => {
-      ctx.beginPath();
-      visible.forEach((p, i) => {
-        const x = xOf(p.t);
-        const y = yOf(p.kmh);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-    };
-
-    ctx.save();
-    const fillGrad = ctx.createLinearGradient(0, padT, 0, h - padB);
-    fillGrad.addColorStop(0, 'rgba(0,245,255,.32)');
-    fillGrad.addColorStop(1, 'rgba(0,245,255,0)');
-    trace();
-    ctx.lineTo(lastX, h - padB);
-    ctx.lineTo(firstX, h - padB);
-    ctx.closePath();
-    ctx.fillStyle = fillGrad;
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.strokeStyle = '#00f5ff';
-    ctx.lineWidth = 2;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(0,245,255,.8)';
-    ctx.shadowBlur = 10;
-    trace();
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.save();
-    ctx.fillStyle = '#eaffff';
-    ctx.shadowColor = '#00f5ff';
-    ctx.shadowBlur = 14;
-    ctx.beginPath();
-    ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.fillStyle = 'rgba(143,152,196,.8)';
-    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(maxV), padL - 7, padT + 2);
-    ctx.fillText('0', padL - 7, h - padB);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(143,152,196,.55)';
-    ctx.fillText('km/h', 10, 9);
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('agora', w - 8, h - 4);
-  }
-
-  function drawRoute() {
-    const c = setupCanvas(el.route);
-    if (!c) return;
-    const { ctx, w, h } = c;
-    ctx.clearRect(0, 0, w, h);
-
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(120,140,255,.07)';
-    const grid = 32;
-    for (let x = grid; x < w; x += grid) {
-      ctx.beginPath();
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, h);
-      ctx.stroke();
-    }
-    for (let y = grid; y < h; y += grid) {
-      ctx.beginPath();
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(w, y + 0.5);
-      ctx.stroke();
-    }
-
-    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(143,152,196,.7)';
-    ctx.fillText('N ↑', 10, 9);
-
-    const pts = state.track;
-    if (!pts.length) {
-      ctx.fillStyle = 'rgba(143,152,196,.65)';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillText('SEM TRAJETO AINDA', w / 2, h / 2 - 6);
-      ctx.font = '500 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = 'rgba(143,152,196,.5)';
-      ctx.fillText('o desenho aparece ao iniciar a viagem', w / 2, h / 2 + 12);
-      return;
-    }
-
-    let minLat = Infinity;
-    let maxLat = -Infinity;
-    let minLon = Infinity;
-    let maxLon = -Infinity;
-    for (const p of pts) {
-      if (p.lat < minLat) minLat = p.lat;
-      if (p.lat > maxLat) maxLat = p.lat;
-      if (p.lon < minLon) minLon = p.lon;
-      if (p.lon > maxLon) maxLon = p.lon;
-    }
-
-    const midLat = (minLat + maxLat) / 2;
-    const kx = Math.cos(toRad(midLat)) || 1;
-    const spanX = (maxLon - minLon) * kx;
-    const spanY = maxLat - minLat;
-    const pad = 24;
-    const plot = Math.max(40, Math.min(w - pad * 2, h - pad * 2));
-    const span = Math.max(spanX, spanY, 0.00045) * 1.12;
-    const scale = plot / span;
-    const cx = ((minLon + maxLon) / 2) * kx;
-    const cy = (minLat + maxLat) / 2;
-    const toX = (lon) => w / 2 + (lon * kx - cx) * scale;
-    const toY = (lat) => h / 2 - (lat - cy) * scale;
-
-    const trace = () => {
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        const x = toX(pts[i].lon);
-        const y = toY(pts[i].lat);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-    };
-
-    const lineGrad = ctx.createLinearGradient(0, 0, w, 0);
-    lineGrad.addColorStop(0, '#00f5ff');
-    lineGrad.addColorStop(0.55, '#7b5cff');
-    lineGrad.addColorStop(1, '#ff2bd6');
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,245,255,.7)';
-    ctx.shadowBlur = 14;
-    ctx.strokeStyle = lineGrad;
-    ctx.lineWidth = 3.2;
-    trace();
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.strokeStyle = 'rgba(255,255,255,.5)';
-    ctx.lineWidth = 1;
-    trace();
-    ctx.stroke();
-
-    for (const p of pts) {
-      if (!p.mark) continue;
-      const x = toX(p.lon);
-      const y = toY(p.lat);
-      ctx.save();
-      ctx.fillStyle = '#ff8a00';
-      ctx.shadowColor = '#ff8a00';
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.arc(x, y, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    const sx = toX(pts[0].lon);
-    const sy = toY(pts[0].lat);
-    ctx.save();
-    ctx.fillStyle = '#c6ff00';
-    ctx.shadowColor = '#c6ff00';
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    const mp = state.maxPos;
-    if (mp && Number.isFinite(mp.lat) && Number.isFinite(mp.lon)) {
-      const mx = toX(mp.lon);
-      const my = toY(mp.lat);
-      ctx.save();
-      ctx.strokeStyle = '#ff2bd6';
-      ctx.fillStyle = '#ff2bd6';
-      ctx.shadowColor = '#ff2bd6';
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mx, my, 8, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      ctx.fillStyle = '#ff7be4';
-      ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      const lx = Math.min(Math.max(mx + 11, 4), w - 38);
-      const ly = Math.min(Math.max(my - 8, 10), h - 10);
-      ctx.fillText('MÁX', lx, ly);
-    }
-
-    const last = pts[pts.length - 1];
-    const nx = toX(last.lon);
-    const ny = toY(last.lat);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(0,245,255,.45)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(nx, ny, 8, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#00f5ff';
-    ctx.shadowColor = '#00f5ff';
-    ctx.shadowBlur = 12;
-    ctx.beginPath();
-    ctx.arc(nx, ny, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function serializeTrip() {
-    return {
-      accumulatedMs: elapsedMs(),
-      movingMs: state.movingMs,
-      distanceM: state.distanceM,
-      maxSpeed: state.maxSpeed,
-      maxPos: state.maxPos,
-      maxTime: state.maxTime,
-      tripStart: state.tripStart,
-      track: state.track.slice(-4000),
-      altitude: state.altitude,
-      savedAt: Date.now(),
-    };
-  }
-
-  function saveTrip() {
-    if (state.mode === 'idle') {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (_) { /* ignore */ }
-      return;
-    }
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeTrip()));
-      state.lastPersist = Date.now();
-    } catch (_) { /* ignore */ }
-  }
-
-  function restoreTrip() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return false;
-      const d = JSON.parse(raw);
-      if (!d || typeof d !== 'object') return false;
-      state.accumulatedMs = Number.isFinite(d.accumulatedMs) ? d.accumulatedMs : 0;
-      state.movingMs = Number.isFinite(d.movingMs) ? d.movingMs : 0;
-      state.distanceM = Number.isFinite(d.distanceM) ? d.distanceM : 0;
-      state.maxSpeed = Number.isFinite(d.maxSpeed) ? d.maxSpeed : 0;
-      state.maxPos = d.maxPos && Number.isFinite(d.maxPos.lat) && Number.isFinite(d.maxPos.lon) ? d.maxPos : null;
-      state.maxTime = Number.isFinite(d.maxTime) ? d.maxTime : 0;
-      state.tripStart = Number.isFinite(d.tripStart) ? d.tripStart : 0;
-      state.track = Array.isArray(d.track)
-        ? d.track.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lon))
-        : [];
-      state.altitude = Object.assign(
-        { min: null, max: null, up: 0, down: 0, last: null },
-        d.altitude && typeof d.altitude === 'object' ? d.altitude : {}
-      );
-      const meaningful =
-        state.distanceM > 0 ||
-        state.accumulatedMs > 500 ||
-        state.track.length > 0 ||
-        state.maxSpeed > 0;
-      if (!meaningful) return false;
-      state.mode = 'paused';
-      state.lastResume = 0;
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  async function copyRecord() {
-    if (!state.maxPos) return;
-    const text = `${state.maxPos.lat.toFixed(6)}, ${state.maxPos.lon.toFixed(6)}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('Coordenadas copiadas');
-    } catch (_) {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand('copy');
-        showToast('Coordenadas copiadas');
-      } catch (_e) {
-        showToast(text, 3600);
-      }
-      ta.remove();
-    }
-  }
-
-  function exportCsv() {
-    if (!state.track.length) {
-      showToast('Nenhum ponto para exportar ainda');
-      return;
-    }
-    const start = state.tripStart || state.track[0].t;
-    const lines = ['tempo_s;latitude;longitude;altitude_m;precisao_m;velocidade_kmh;ponto_manual'];
-    for (const p of state.track) {
-      const tsec = ((p.t - start) / 1000).toFixed(1).replace('.', ',');
-      const alt = Number.isFinite(p.alt) ? String(Math.round(p.alt)) : '';
-      const kmh = Number.isFinite(p.kmh) ? String(p.kmh).replace('.', ',') : '';
-      lines.push(
-        [
-          tsec,
-          p.lat.toFixed(7),
-          p.lon.toFixed(7),
-          alt,
-          Math.round(p.acc || 0),
-          kmh,
-          p.mark ? 'sim' : '',
-        ].join(';')
-      );
-    }
-    const blob = new Blob([`\ufeff${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `veloff-trajeto-${stamp}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    showToast('CSV exportado');
-  }
-
-  async function toggleFullscreen() {
-    try {
-      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-      else await document.exitFullscreen();
-    } catch (_) {
-      showToast('Tela cheia indisponível neste navegador');
-    }
-  }
-
-  function bindEvents() {
-    el.startBtn.addEventListener('click', handleStartClick);
-    el.markBtn.addEventListener('click', markPoint);
-    el.resetBtn.addEventListener('click', resetTrip);
-    el.copyRecordBtn.addEventListener('click', copyRecord);
-    el.exportBtn.addEventListener('click', exportCsv);
-    el.fullscreenBtn.addEventListener('click', toggleFullscreen);
-
-    el.installBtn.addEventListener('click', async () => {
-      if (!deferredPrompt) return;
-      deferredPrompt.prompt();
-      try { await deferredPrompt.userChoice; } catch (_) { /* ignore */ }
-      deferredPrompt = null;
-      el.installBtn.classList.add('hidden');
-    });
-
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      el.installBtn.classList.remove('hidden');
-    });
-
-    window.addEventListener('appinstalled', () => {
-      deferredPrompt = null;
-      el.installBtn.classList.add('hidden');
-      showToast('Aplicativo instalado');
-    });
-
-    window.addEventListener('online', updateNet);
-    window.addEventListener('offline', updateNet);
-    window.addEventListener('pagehide', saveTrip);
-
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && state.mode === 'running') acquireWakeLock();
-    });
-
-    const redraw = () => {
-      drawSpark();
-      drawRoute();
-    };
-    window.addEventListener('resize', redraw);
-    if ('ResizeObserver' in window) {
-      const ro = new ResizeObserver(redraw);
-      ro.observe(el.spark);
-      ro.observe(el.route);
-    }
-  }
-
-  function init() {
-    buildTicks();
-    bindEvents();
-    updateNet();
-    updateCompass();
-    renderSpeed(0);
-
-    const restored = restoreTrip();
-    updateModeUI();
-    updateStats();
-    updatePeakMarker();
-    updateRecordUI();
-    drawRoute();
-    drawSpark();
-
-    if (restored) showToast('Viagem anterior restaurada — toque em RETOMAR', 3400);
-
-    startWatch();
-
-    setInterval(() => {
-      if (!document.hidden) {
-        if (state.mode === 'running') {
-          updateStats();
-          if (Date.now() - state.lastPersist > 3000) saveTrip();
+      if (kmh >= 3 && kmh > (trip.maxSpeedKmh || 0) + margin) trip.maxSpeedKmh = kmh;
+      if (trip.startLat == null || trip.startLon == null) {
+        trip.startLat = fix.lat;
+        trip.startLon = fix.lon;
+        if (trip.destinationLat != null && trip.destinationLon != null && trip.routeStatus !== 'ready') {
+          prepareRoute(trip);
         }
-        drawSpark();
       }
-    }, 250);
-
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+      maybeAddTrackPoint(trip, fix, kmh);
+      refreshProgress(trip, fix, kmh);
+      maybeCheckCity(trip, fix);
+      if (state.pendingRecords.length >= 5) {
+        flushBuffer(trip).then(() => requestSync());
+      }
     }
+    renderTripHUD();
+    if (activeSheetId === 'tripSheet') refreshTripSheetLive();
   }
 
-  init();
-})();
+  state.speed.lastFix = fix;
+}
+
+function onGeoError(err) {
+  state.speed.has = false;
+  state.speed.smoothed = 0;
+  renderSpeed(0);
+  updateSpeedAppearance(0);
+  if (err && err.code === 1) {
+    setGps('err', 'Localização bloqueada');
+    showToast('Permita o acesso à localização para usar o velocímetro', 3800);
+    if (state.activeTrip?.status === 'active') pauseTrip('GPS bloqueado — trajeto pausado');
+  } else if (err && err.code === 3) {
+    setGps('warn', 'GPS sem resposta');
+  } else {
+    setGps('warn', 'Sem sinal de GPS');
+  }
+}
+
+function startWatch() {
+  if (state.watchId != null) return;
+  if (!('geolocation' in navigator)) {
+    setGps('err', 'Geolocalização indisponível');
+    showToast('Este navegador não suporta geolocalização');
+    return;
+  }
+  state.watchId = navigator.geolocation.watchPosition(onPosition, onGeoError, {
+    enableHighAccuracy: true,
+    maximumAge: 0,
+    timeout: 12000,
+  });
+}
+
+async function acquireWakeLock() {
+  if (state.wakeLock || !('wakeLock' in navigator)) return;
+  try {
+    state.wakeLock = await navigator.wakeLock.request('screen');
+    state.wakeLock.addEventListener('release', () => { state.wakeLock = null; });
+  } catch {
+    state.wakeLock = null;
+  }
+}
+
+function releaseWakeLock() {
+  if (state.wakeLock) {
+    try { state.wakeLock.release(); } catch { /* ignore */ }
+    state.wakeLock = null;
+  }
+}
+
+/* ---------- Iniciar / pausar / finalizar ---------- */
+
+function buildReminderConfig() {
+  return {
+    checklist: state.settings.checklist.map((it) => ({ id: it.id, label: it.label })),
+    reminders: state.settings.reminders.map((it) => ({
+      id: it.id, label: it.label, afterMin: it.afterMin, repeatMin: it.repeatMin,
+    })),
+  };
+}
+
+async function startTrip() {
+  if (startTripBusy) return;
+  if (state.activeTrip) return;
+  audio.unlock();
+  const existing = state.speed.lastFix;
+  const startPos = existing ? { lat: existing.lat, lon: existing.lon } : null;
+  const name = el.tripNameInput.value.trim() || autoTripName();
+  const dest = state.selectedDestination;
+  const typedDest = el.destInput.value.trim();
+  const wantShare = el.liveCheck.checked;
+  startTripBusy = true;
+  el.startTripBtn.disabled = true;
+  try {
+    const now = Date.now();
+    const trip = {
+      id: uuid(),
+      name,
+      startedAt: now,
+      endedAt: null,
+      status: 'active',
+      destinationName: dest?.name || typedDest || null,
+      destinationLat: dest?.lat ?? null,
+      destinationLon: dest?.lon ?? null,
+      plannedDistanceM: null,
+      plannedDurationS: null,
+      route: null,
+      routeStatus: 'pending',
+      distanceM: 0,
+      movingMs: 0,
+      elapsedMs: 0,
+      activeMs: 0,
+      resumeAt: now,
+      maxSpeedKmh: 0,
+      settings: buildReminderConfig(),
+      wantShare,
+      shareToken: null,
+      shareExpiresAt: null,
+      progressM: 0,
+      progressFrac: null,
+      progressTotalM: null,
+      progressStraight: false,
+      remainingM: null,
+      etaS: null,
+      firedReminders: {},
+      cityVisits: [],
+      currentCity: null,
+      cityLat: null,
+      cityLon: null,
+      startLat: startPos?.lat ?? null,
+      startLon: startPos?.lon ?? null,
+    };
+
+    state.activeTrip = trip;
+    state.activePoints = [];
+    state.activeEvents = [];
+    state.pendingRecords = [];
+    state.nextSeq = 1;
+    state.chunkOrder = 1;
+    state.flushBusy = false;
+    state.lastFlush = Date.now();
+    state.lastTripPersist = Date.now();
+    state.lastLivePush = 0;
+    state.lastCityCheck = null;
+    state.cityCandidate = null;
+    state.cityBusy = false;
+    state.currentCity = null;
+    state.overspeed = false;
+    state.speed.lastFix = null;
+    state.summaryData = null;
+
+    await putTrip(stripRuntime(trip));
+    await setMeta('activeTripId', trip.id);
+    recordEvent(trip, 'trip_started', { name: trip.name, destination: trip.destinationName });
+    renderCityPill();
+    updateModeUI();
+    closeSheets();
+    acquireWakeLock();
+    vibrate(25);
+
+    const checklist = trip.settings.checklist.map((c) => c.label);
+    let speech = `Trajeto ${trip.name} iniciado.`;
+    if (checklist.length) speech += ` Checklist: ${checklist.join(', ')}.`;
+    announce(speech, { kind: 'reminder', interrupt: true });
+
+    await flushBuffer(trip);
+    requestSync(false);
+    if (trip.destinationLat != null && trip.destinationLon != null) prepareRoute(trip);
+    if (trip.wantShare) ensureShareIfNeeded(trip);
+  } catch (err) {
+    state.activeTrip = null;
+    el.startError.textContent = err?.message || 'Não foi possível iniciar o trajeto';
+    el.startError.classList.remove('hidden');
+    updateModeUI();
+  } finally {
+    startTripBusy = false;
+    el.startTripBtn.disabled = false;
+  }
+}
+
+function updateModeUI() {
+  renderTripHUD();
+  if (state.activeTrip) {
+    el.speedTap.setAttribute('aria-label', `Velocidade atual. Trajeto ${state.activeTrip.name} em andamento. Toque para abrir controles.`);
+  } else {
+    el.speedTap.setAttribute('aria-label', 'Velocidade atual. Toque para iniciar um trajeto.');
+  }
+}
+
+async function pauseTrip(reasonText) {
+  const trip = state.activeTrip;
+  if (!trip || trip.status !== 'active') return;
+  const elapsed = tripElapsed(trip);
+  trip.activeMs = elapsed;
+  trip.elapsedMs = elapsed;
+  trip.resumeAt = 0;
+  trip.status = 'paused';
+  state.speed.lastFix = null;
+  recordEvent(trip, 'trip_paused', { elapsedMs: elapsed });
+  releaseWakeLock();
+  await flushBuffer(trip);
+  await writeTrip(trip);
+  if (navigator.onLine) pushLive(trip, true);
+  updateModeUI();
+  if (activeSheetId === 'tripSheet') renderTripSheet();
+  showToast(reasonText || 'Trajeto pausado');
+  vibrate(20);
+  requestSync(false);
+}
+
+async function resumeTrip() {
+  const trip = state.activeTrip;
+  if (!trip || trip.status !== 'paused') return;
+  trip.status = 'active';
+  trip.elapsedMs = trip.activeMs || 0;
+  trip.resumeAt = Date.now();
+  state.speed.lastFix = null;
+  recordEvent(trip, 'trip_resumed', { elapsedMs: trip.activeMs || 0 });
+  acquireWakeLock();
+  await writeTrip(trip);
+  updateModeUI();
+  if (activeSheetId === 'tripSheet') renderTripSheet();
+  showToast('Trajeto retomado');
+  vibrate(20);
+  if (navigator.onLine) {
+    pushLive(trip, true);
+    if (trip.destinationLat != null && trip.destinationLon != null && trip.routeStatus !== 'ready') prepareRoute(trip);
+  }
+  requestSync(false);
+}
+
+function renderSummary() {
+  const data = state.summaryData;
+  if (!data) return;
+  const { trip, points } = data;
+  el.summaryTitle.textContent = trip.name;
+  const avg = tripAvg(trip);
+  const cities = (trip.cityVisits || []).map((c) => c.name).filter(Boolean);
+  el.summaryStats.innerHTML = `
+    <div class="summary-stat"><small>DISTÂNCIA</small><b>${fmtDistance(trip.distanceM || 0)}</b></div>
+    <div class="summary-stat"><small>DURAÇÃO</small><b>${fmtDuration(trip.elapsedMs || 0)}</b></div>
+    <div class="summary-stat"><small>VELOCIDADE MÉDIA</small><b>${fmt1(avg)} km/h</b></div>
+    <div class="summary-stat"><small>VELOCIDADE MÁXIMA</small><b>${fmt1(trip.maxSpeedKmh || 0)} km/h</b></div>
+    <div class="summary-stat"><small>PONTOS GPS</small><b>${fmtInt(points.length)}</b></div>
+    <div class="summary-stat"><small>CIDADES</small><b>${cities.length ? escapeHtml(cities.join(', ')) : '—'}</b></div>`;
+  el.summarySync.textContent = '';
+  openSheet('summarySheet');
+  updateSyncStatus();
+}
+
+async function finishTrip() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  audio.unlock();
+  const now = Date.now();
+  const elapsed = tripElapsed(trip);
+  trip.activeMs = elapsed;
+  trip.elapsedMs = elapsed;
+  trip.resumeAt = 0;
+  trip.endedAt = now;
+  trip.status = 'finished';
+  recordEvent(trip, 'trip_finished', {
+    distanceM: Math.round(trip.distanceM || 0), elapsedMs: elapsed,
+  });
+  releaseWakeLock();
+  const points = state.activePoints.slice();
+  const events = state.activeEvents.slice();
+  await flushBuffer(trip);
+  await writeTrip(trip);
+  await setMeta('activeTripId', null);
+  if (trip.wantShare) {
+    try { await setMeta('pendingLive', { tripId: trip.id, state: buildLiveState(trip, { status: 'finished' }) }); } catch { /* ignore */ }
+  }
+  state.summaryData = { trip, points, events };
+  state.activeTrip = null;
+  state.activePoints = [];
+  state.activeEvents = [];
+  state.pendingRecords = [];
+  state.currentCity = null;
+  state.overspeed = false;
+  state.cityCandidate = null;
+  state.lastCityCheck = null;
+  state.lastLivePush = 0;
+  renderCityPill();
+  updateSpeedAppearance(state.speed.smoothed);
+  updateModeUI();
+  closeSheets();
+  announce(`Trajeto finalizado: ${fmtDistance(trip.distanceM || 0)} em ${fmtDuration(elapsed)}.`, { kind: 'finish' });
+  vibrate([30, 80, 30]);
+  renderSummary();
+  requestSync(false);
+}
+
+/* ---------- Ajustes ---------- */
+
+function checklistRowHtml(item, idx) {
+  return `<div class="editor-row checklist-row" data-index="${idx}">
+    <input type="text" data-field="label" maxlength="120" value="${escapeHtml(item.label)}" placeholder="Item do checklist" aria-label="Item do checklist">
+    <button class="row-remove" type="button" data-remove="checklist" aria-label="Remover item">✕</button>
+  </div>`;
+}
+
+function reminderRowHtml(item, idx) {
+  return `<div class="editor-row reminder-row" data-index="${idx}">
+    <input type="text" data-field="label" maxlength="120" value="${escapeHtml(item.label)}" placeholder="Lembrete" aria-label="Lembrete">
+    <input type="number" data-field="afterMin" min="1" max="1440" step="1" value="${Math.round(item.afterMin)}" aria-label="Após minutos" title="Após (min)">
+    <input type="number" data-field="repeatMin" min="0" max="1440" step="1" value="${Math.round(item.repeatMin)}" aria-label="Repetir a cada minutos" title="Repetir (min; 0 = uma vez)">
+    <button class="row-remove" type="button" data-remove="reminder" aria-label="Remover lembrete">✕</button>
+  </div>`;
+}
+
+function renderChecklistEditor(items) {
+  el.checklistEditor.innerHTML = items.map(checklistRowHtml).join('') || '<div class="field-hint">Nenhum item. O checklist não será falado.</div>';
+}
+
+function renderReminderEditor(items) {
+  const legend = '<div class="editor-legend"><span>Lembrete</span><span>Após (min)</span><span>Repetir (min)</span><span></span></div>';
+  el.reminderEditor.innerHTML = legend + (items.map(reminderRowHtml).join('') || '<div class="field-hint">Nenhum lembrete configurado.</div>');
+}
+
+function collectChecklistEditor() {
+  return [...el.checklistEditor.querySelectorAll('.editor-row')].map((row, i) => ({
+    id: `chk-${Date.now()}-${i}`,
+    label: row.querySelector('[data-field="label"]').value.trim(),
+  }));
+}
+
+function collectReminderEditor() {
+  return [...el.reminderEditor.querySelectorAll('.editor-row')].map((row, i) => ({
+    id: `rem-${Date.now()}-${i}`,
+    label: row.querySelector('[data-field="label"]').value.trim(),
+    afterMin: clamp(Number(row.querySelector('[data-field="afterMin"]').value) || 60, 1, 1440),
+    repeatMin: clamp(Number(row.querySelector('[data-field="repeatMin"]').value) || 0, 0, 1440),
+  }));
+}
+
+function readChecklistEditor() {
+  return collectChecklistEditor().filter((it) => it.label);
+}
+
+function readReminderEditor() {
+  return collectReminderEditor().filter((it) => it.label);
+}
+
+function openSettingsSheet() {
+  const s = state.settings;
+  el.soundCheck.checked = s.sound;
+  el.voiceCheck.checked = s.voice;
+  el.volumeRange.value = String(Math.round(s.volume * 100));
+  el.volumeValue.textContent = `${Math.round(s.volume * 100)}%`;
+  el.overspeedInput.value = String(s.overspeedLimit);
+  el.overspeedAlertCheck.checked = s.overspeedAlert;
+  el.alwaysRedCheck.checked = s.alwaysRed;
+  el.liveDefaultCheck.checked = s.liveDefault;
+  el.settingsError.classList.add('hidden');
+  renderChecklistEditor(s.checklist);
+  renderReminderEditor(s.reminders);
+  el.storageInfo.textContent = 'Calculando armazenamento…';
+  storageEstimate().then((est) => {
+    if (!est) {
+      el.storageInfo.textContent = 'Armazenamento local disponível.';
+      return;
+    }
+    const used = est.usage ? (est.usage / 1024 / 1024).toFixed(1) : '0';
+    const quota = est.quota ? (est.quota / 1024 / 1024).toFixed(0) : '—';
+    el.storageInfo.textContent = `Armazenamento do aparelho: ${used} MB usados de ~${quota} MB disponíveis.`;
+  }).catch(() => { el.storageInfo.textContent = ''; });
+  openSheet('settingsSheet');
+}
+
+async function saveSettings() {
+  const volume = clamp(Number(el.volumeRange.value) / 100, 0, 1);
+  const limit = clamp(Number(el.overspeedInput.value) || 0, 0, 400);
+  const checklist = readChecklistEditor();
+  const reminders = readReminderEditor();
+  const next = {
+    ...state.settings,
+    sound: el.soundCheck.checked,
+    voice: el.voiceCheck.checked,
+    volume,
+    overspeedLimit: limit,
+    overspeedAlert: el.overspeedAlertCheck.checked,
+    alwaysRed: el.alwaysRedCheck.checked,
+    checklist,
+    reminders,
+    liveDefault: el.liveDefaultCheck.checked,
+  };
+  state.settings = normalizeSettings(next);
+  try {
+    await setMeta('settings', state.settings);
+  } catch {
+    el.settingsError.textContent = 'Não foi possível salvar os ajustes neste aparelho.';
+    el.settingsError.classList.remove('hidden');
+    return;
+  }
+  applyVisibility(state.settings.visibility, false);
+  updateSpeedAppearance(state.speed.smoothed);
+  renderStartPreview();
+  closeSheets();
+  showToast('Ajustes salvos');
+}
+
+function bindSettingsEditor() {
+  el.addChecklistBtn.addEventListener('click', () => {
+    const items = collectChecklistEditor();
+    items.push({ id: `chk-${Date.now()}`, label: '' });
+    renderChecklistEditor(items);
+    const rows = el.checklistEditor.querySelectorAll('.editor-row');
+    rows[rows.length - 1]?.querySelector('input')?.focus();
+  });
+  el.addReminderBtn.addEventListener('click', () => {
+    const items = collectReminderEditor();
+    items.push({ id: `rem-${Date.now()}`, label: '', afterMin: 60, repeatMin: 0 });
+    renderReminderEditor(items);
+    const rows = el.reminderEditor.querySelectorAll('.editor-row');
+    rows[rows.length - 1]?.querySelector('input')?.focus();
+  });
+  el.checklistEditor.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove="checklist"]');
+    if (!btn) return;
+    const idx = Number(btn.closest('.editor-row')?.dataset.index);
+    const items = collectChecklistEditor().filter((_, i) => i !== idx);
+    renderChecklistEditor(items);
+  });
+  el.reminderEditor.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-remove="reminder"]');
+    if (!btn) return;
+    const idx = Number(btn.closest('.editor-row')?.dataset.index);
+    const items = collectReminderEditor().filter((_, i) => i !== idx);
+    renderReminderEditor(items);
+  });
+  el.volumeRange.addEventListener('input', () => {
+    el.volumeValue.textContent = `${el.volumeRange.value}%`;
+  });
+  el.testVoiceBtn.addEventListener('click', async () => {
+    await audio.unlock();
+    const vol = clamp(Number(el.volumeRange.value) / 100, 0, 1);
+    if (el.soundCheck.checked) audio.chime('reminder', vol);
+    if (el.voiceCheck.checked) audio.speak('Teste de voz do VELOFF. Tudo pronto para a viagem.', { volume: vol, interrupt: true });
+    showToast('Testando áudio');
+  });
+}
+
+/* ---------- Histórico e detalhe ---------- */
+
+function getStatusInfo(trip) {
+  const active = state.activeTrip?.id === trip.id;
+  if (active && trip.status === 'active') return { label: 'Em andamento', cls: 'live' };
+  if (trip.status === 'paused' || (active && trip.status === 'paused')) return { label: 'Pausado', cls: 'pending' };
+  return { label: 'Finalizado', cls: '' };
+}
+
+async function refreshHistoryList() {
+  const local = await getAllTrips();
+  const map = new Map(local.map((t) => [t.id, { ...t }]));
+  if (navigator.onLine) {
+    try {
+      const remote = await fetchRemoteTrips();
+      for (const rt of remote.trips || []) {
+        if (!map.has(rt.id)) map.set(rt.id, { ...rt, _remoteOnly: true });
+      }
+    } catch { /* offline ou servidor fora */ }
+  }
+  const chunks = await getAllChunks();
+  const pendingByTrip = new Map();
+  const blockedByTrip = new Map();
+  for (const c of chunks) {
+    if (c.uploadedAt) continue;
+    pendingByTrip.set(c.tripId, (pendingByTrip.get(c.tripId) || 0) + 1);
+    if (c.blocked) blockedByTrip.set(c.tripId, (blockedByTrip.get(c.tripId) || 0) + 1);
+  }
+  state.historyTrips = [...map.values()]
+    .map((t) => ({
+      ...t,
+      _pending: pendingByTrip.get(t.id) || 0,
+      _blocked: blockedByTrip.get(t.id) || 0,
+    }))
+    .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+  if (state.historyView === 'list') renderHistoryList();
+}
+
+function renderHistoryList() {
+  if (state.detailMap) {
+    try { state.detailMap.remove(); } catch { /* ignore */ }
+    state.detailMap = null;
+  }
+  state.historyView = 'list';
+  state.detailData = null;
+  el.historyTitle.textContent = 'Trajetos';
+  const trips = state.historyTrips;
+  const pendingTotal = trips.reduce((sum, t) => sum + (t._pending || 0), 0);
+  const toolbar = `<div class="history-toolbar">
+    <span>${trips.length} trajeto(s)${pendingTotal ? ` · ${pendingTotal} bloco(s) aguardando envio` : ''}</span>
+    <span>${state.netOnline ? 'Servidor disponível' : 'Somente dados locais'}</span>
+  </div>`;
+  if (!trips.length) {
+    el.historyBody.innerHTML = `${toolbar}<div class="empty-state">Nenhum trajeto registrado ainda.<br>Toque no número da velocidade para iniciar o primeiro.</div>`;
+    return;
+  }
+  const cards = trips.map((trip) => {
+    const info = getStatusInfo(trip);
+    const avg = tripAvg(trip);
+    const badges = [
+      `<span class="badge ${info.cls}">${escapeHtml(info.label.toUpperCase())}</span>`,
+    ];
+    if (trip._remoteOnly) badges.push('<span class="badge">NO SERVIDOR</span>');
+    if (trip._blocked > 0) badges.push(`<span class="badge error">ERRO AO ENVIAR</span>`);
+    else if (trip._pending > 0) badges.push(`<span class="badge pending">${trip._pending} PENDENTE(S)</span>`);
+    else if (!trip._remoteOnly) badges.push('<span class="badge synced">SINCRONIZADO</span>');
+    if (shareIsActive(trip)) badges.push('<span class="badge live">AO VIVO</span>');
+    return `<button class="trip-card" type="button" data-trip-id="${escapeHtml(trip.id)}">
+      <div class="trip-card-top">
+        <div><div class="trip-card-name">${escapeHtml(trip.name || 'Trajeto')}</div>
+        <div class="trip-card-date">${escapeHtml(fmtDateTime(trip.startedAt))}${trip.endedAt ? ` → ${escapeHtml(fmtShortClock(trip.endedAt))}` : ''}</div></div>
+      </div>
+      <div class="trip-card-metrics">
+        <span>${escapeHtml(fmtDistance(trip.distanceM || 0))}</span>
+        <span>${escapeHtml(fmtDuration(tripElapsed(trip)))}</span>
+        <span>${escapeHtml(fmt1(avg))} km/h média</span>
+        <span>máx ${escapeHtml(fmt1(trip.maxSpeedKmh || 0))} km/h</span>
+      </div>
+      <div class="trip-card-badges">${badges.join('')}</div>
+    </button>`;
+  }).join('');
+  el.historyBody.innerHTML = `<div class="history-inner">${toolbar}${cards}</div>`;
+}
+
+async function loadDetailData(id) {
+  if (state.activeTrip?.id === id) {
+    return {
+      trip: stripRuntime(state.activeTrip),
+      points: state.activePoints.slice(),
+      events: state.activeEvents.slice(),
+      isActive: true,
+      remoteOnly: false,
+    };
+  }
+  const local = await getTrip(id);
+  if (local) {
+    const { points, events } = await getTripData(id);
+    return { trip: { ...local }, points, events, isActive: false, remoteOnly: false };
+  }
+  const remote = await fetchRemoteTrip(id);
+  const trip = { ...remote };
+  if (remote.activeShare) {
+    trip.shareToken = remote.activeShare.token;
+    trip.shareExpiresAt = remote.activeShare.expiresAt;
+  }
+  return { trip, points: remote.points || [], events: remote.events || [], isActive: false, remoteOnly: true };
+}
+
+async function openHistoryDetail(id) {
+  state.historyView = 'detail';
+  state.historyTripId = id;
+  el.historyTitle.textContent = 'Trajeto';
+  el.historyBody.innerHTML = '<div class="history-inner"><div class="empty-state">Carregando trajeto…</div></div>';
+  try {
+    const data = await loadDetailData(id);
+    if (state.historyView !== 'detail' || state.historyTripId !== id) return;
+    state.detailData = data;
+    renderHistoryDetail(data);
+    initDetailMap(data);
+  } catch (err) {
+    if (state.historyView !== 'detail' || state.historyTripId !== id) return;
+    el.historyBody.innerHTML = `<div class="history-inner"><div class="empty-state">Não foi possível abrir o trajeto.<br>${escapeHtml(err.message || '')}</div></div>`;
+  }
+}
+
+function eventDescription(ev) {
+  const d = ev.data || {};
+  switch (ev.type) {
+    case 'trip_started': return `Trajeto iniciado${d.destination ? ` · destino ${d.destination}` : ''}`;
+    case 'trip_paused': return 'Trajeto pausado';
+    case 'trip_resumed': return 'Trajeto retomado';
+    case 'trip_finished': return 'Trajeto finalizado';
+    case 'city_enter': return `Entrou em ${d.city || 'nova localidade'}${d.state ? `, ${d.state}` : ''}${d.from ? ` (vindo de ${d.from})` : ''}`;
+    case 'reminder_due': return `Lembrete: ${d.label || 'aviso'}`;
+    case 'speed_alert': return `Excesso de velocidade: ${d.speedKmh ?? '—'} km/h (limite ${d.limit ?? '—'})`;
+    case 'mark': return `Ponto manual${d.note ? `: ${d.note}` : ''}`;
+    default: return ev.type;
+  }
+}
+
+function tripTxtFromData(trip, points, events) {
+  const records = [
+    ...points.map((p) => ({
+      type: 'point', seq: p.seq, t: p.t, lat: p.lat, lon: p.lon, alt: p.alt ?? null,
+      acc: p.acc ?? null, kmh: p.kmh ?? null, heading: p.heading ?? null, mark: p.mark === true,
+    })),
+    ...events.map((e) => ({
+      type: 'event', seq: e.seq, t: e.t, eventType: e.type, data: e.data ?? null,
+    })),
+  ].sort((a, b) => a.seq - b.seq);
+  return `${tripTxtHeader(trip)}\n${records.map((r) => JSON.stringify(r)).join('\n')}\n`;
+}
+
+function shareActiveHtml(trip) {
+  if (!shareIsActive(trip)) return '';
+  const url = shareUrl(trip.shareToken);
+  return `<div class="detail-share">
+    <input id="detailShareInput" type="text" readonly value="${escapeHtml(url)}" aria-label="Link ao vivo">
+    <button class="mini-btn" type="button" data-action="copy-share">Copiar</button>
+    <a class="mini-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener">Abrir</a>
+    <button class="mini-btn danger" type="button" data-action="revoke-share">Cancelar link</button>
+  </div>`;
+}
+
+function renderHistoryDetail(data) {
+  state.historyView = 'detail';
+  const trip = data.trip;
+  const points = data.points || [];
+  const events = data.events || [];
+  el.historyTitle.textContent = trip.name || 'Trajeto';
+  const info = getStatusInfo(trip);
+  const elapsed = tripElapsed(trip);
+  const avg = tripAvg(trip);
+  const shareBlock = shareIsActive(trip)
+    ? shareActiveHtml(trip)
+    : `<div class="field-hint">${trip.wantShare ? 'O link será criado quando houver internet.' : 'Compartilhe uma página com mapa, velocidade, progresso e replay.'}</div>
+       <div class="detail-share">
+         <select id="detailShareHours" class="mini-btn" aria-label="Duração do link">
+           <option value="24">24 h</option><option value="72" selected>72 h</option>
+           <option value="168">7 dias</option><option value="720">30 dias</option>
+         </select>
+         <button class="mini-btn" type="button" data-action="create-share">Gerar link ao vivo</button>
+       </div>`;
+  const prog = progressText(trip);
+  const progressSection = trip.destinationName ? `<div class="detail-section">
+      <div class="detail-section-title">DESTINO E PROGRESSO</div>
+      <div class="detail-progress-row"><span>${escapeHtml(prog.label)}</span><b>${prog.hasProgress ? `${prog.pct}%` : ''}</b></div>
+      ${prog.hasProgress ? `<div class="progress-track"><div class="progress-bar" style="width:${prog.pct}%"></div></div>
+        <div class="detail-progress-row"><span>Restam ${escapeHtml(fmtDistance(trip.remainingM || 0))}</span><span>Chegada estimada ~${escapeHtml(Number.isFinite(trip.etaS) ? fmtEta(trip.etaS) : '—')}</span></div>` : ''}
+    </div>` : '';
+  const cities = [...new Set([
+    ...(trip.cityVisits || []).map((c) => c.name),
+    ...events.filter((e) => e.type === 'city_enter').map((e) => e.data?.city),
+  ].filter(Boolean))];
+  const cfg = trip.settings || {};
+  const remLines = [
+    ...(cfg.checklist || []).map((c) => `Checklist: ${c.label}`),
+    ...(cfg.reminders || []).map((r) => `${r.label}: após ${r.afterMin} min${r.repeatMin > 0 ? `, repetir a cada ${r.repeatMin} min` : ''}`),
+  ];
+  const timeline = events.length
+    ? events.map((ev) => `<div class="timeline-item"><time>${escapeHtml(fmtShortClock(ev.t))}</time><span>${escapeHtml(eventDescription(ev))}</span></div>`).join('')
+    : '<div class="field-hint">Sem eventos registrados.</div>';
+  el.historyBody.innerHTML = `<div class="history-inner">
+    <div class="detail-head">
+      <div>
+        <h2 class="detail-title">${escapeHtml(trip.name || 'Trajeto')}</h2>
+        <div class="detail-sub">${escapeHtml(fmtDateTime(trip.startedAt))}${trip.endedAt ? ` → ${escapeHtml(fmtDateTime(trip.endedAt))}` : ''} · ${escapeHtml(info.label)}${data.remoteOnly ? ' · somente servidor' : ''}</div>
+      </div>
+      <div class="detail-actions">
+        <button class="mini-btn" type="button" data-action="export-csv">Exportar CSV</button>
+        <button class="mini-btn" type="button" data-action="export-txt">Exportar TXT</button>
+        ${data.isActive ? '' : '<button class="mini-btn danger" type="button" data-action="delete-trip">Excluir</button>'}
+      </div>
+    </div>
+    <div id="detailMap" class="detail-map"></div>
+    ${progressSection}
+    <div class="detail-section">
+      <div class="detail-section-title">RESUMO</div>
+      <div class="detail-stats">
+        <div class="detail-stat"><small>Distância</small><b>${escapeHtml(fmtDistance(trip.distanceM || 0))}</b></div>
+        <div class="detail-stat"><small>Duração</small><b>${escapeHtml(fmtDuration(elapsed))}</b></div>
+        <div class="detail-stat"><small>Média</small><b>${escapeHtml(fmt1(avg))} km/h</b></div>
+        <div class="detail-stat"><small>Máxima</small><b>${escapeHtml(fmt1(trip.maxSpeedKmh || 0))} km/h</b></div>
+        <div class="detail-stat"><small>Em movimento</small><b>${escapeHtml(fmtDuration(trip.movingMs || 0))}</b></div>
+        <div class="detail-stat"><small>Pontos GPS</small><b>${escapeHtml(fmtInt(points.length))}</b></div>
+        <div class="detail-stat"><small>Cidades</small><b>${cities.length ? escapeHtml(cities.join(', ')) : '—'}</b></div>
+        <div class="detail-stat"><small>Provedor da rota</small><b>${escapeHtml(trip.route?.provider || '—')}</b></div>
+      </div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">AO VIVO</div>
+      ${shareBlock}
+    </div>
+    ${remLines.length ? `<div class="detail-section"><div class="detail-section-title">CHECKLIST E LEMBRETES</div>${remLines.map((l) => `<div class="field-hint">${escapeHtml(l)}</div>`).join('')}</div>` : ''}
+    <div class="detail-section">
+      <div class="detail-section-title">LINHA DO TEMPO</div>
+      <div class="timeline">${timeline}</div>
+    </div>
+  </div>`;
+}
+
+function initDetailMap(data) {
+  if (state.detailMap) {
+    try { state.detailMap.remove(); } catch { /* ignore */ }
+    state.detailMap = null;
+  }
+  const container = document.getElementById('detailMap');
+  if (!container) return;
+  if (!window.L) {
+    container.innerHTML = '<div class="map-fallback">Mapa indisponível neste aparelho. O trajeto e as exportações continuam disponíveis.</div>';
+    return;
+  }
+  try {
+    const map = L.map(container, { zoomControl: true, attributionControl: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap',
+    }).addTo(map);
+    const bounds = L.latLngBounds([]);
+    const routePts = data.trip.route?.points;
+    if (Array.isArray(routePts) && routePts.length >= 2) {
+      const line = L.polyline(routePts.map((p) => [p[0], p[1]]), {
+        color: '#00f5ff', weight: 4, opacity: 0.75, dashArray: '8 8',
+      }).addTo(map);
+      bounds.extend(line.getBounds());
+    }
+    const track = data.points.map((p) => [p.lat, p.lon]);
+    const simplified = downsampleRoute(track, 3000);
+    if (simplified.length >= 2) {
+      const line = L.polyline(simplified, { color: '#ff2bd6', weight: 4, opacity: 0.95 }).addTo(map);
+      bounds.extend(line.getBounds());
+    } else if (simplified.length === 1) {
+      bounds.extend(simplified[0]);
+    }
+    if (track.length) {
+      L.circleMarker(track[0], { radius: 6, color: '#c6ff00', fillColor: '#c6ff00', fillOpacity: 1, weight: 2 }).addTo(map).bindPopup('Início');
+      L.circleMarker(track[track.length - 1], { radius: 6, color: '#00f5ff', fillColor: '#00f5ff', fillOpacity: 1, weight: 2 }).addTo(map).bindPopup('Fim / última posição');
+    }
+    for (const ev of data.events || []) {
+      if (ev.type === 'city_enter' && Number.isFinite(ev.data?.lat) && Number.isFinite(ev.data?.lon)) {
+        L.circleMarker([ev.data.lat, ev.data.lon], {
+          radius: 5, color: '#ffd166', fillColor: '#ffd166', fillOpacity: 0.9, weight: 2,
+        }).addTo(map).bindPopup(escapeHtml(`${ev.data.city || ''}${ev.data.state ? `, ${ev.data.state}` : ''}`));
+      }
+    }
+    if (bounds.isValid()) map.fitBounds(bounds.pad(0.18), { maxZoom: 16 });
+    else map.setView([-15.78, -47.93], 4);
+    state.detailMap = map;
+    setTimeout(() => { try { map.invalidateSize(); } catch { /* ignore */ } }, 80);
+  } catch {
+    container.innerHTML = '<div class="map-fallback">Não foi possível carregar o mapa agora.</div>';
+  }
+}
+
+function exportDetailCsv() {
+  const data = state.detailData;
+  if (!data || !data.points.length) {
+    showToast('Nenhum ponto para exportar');
+    return;
+  }
+  const csv = exportTripCsv(data.trip, data.points);
+  downloadBlob(`veloff-${timestampSlug(data.trip.startedAt)}.csv`, new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  showToast('CSV exportado');
+}
+
+function exportDetailTxt() {
+  const data = state.detailData;
+  if (!data) return;
+  const txt = tripTxtFromData(data.trip, data.points, data.events);
+  downloadBlob(`veloff-${timestampSlug(data.trip.startedAt)}.txt`, new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+  showToast('TXT exportado');
+}
+
+async function handleDetailAction(action, btn) {
+  const data = state.detailData;
+  if (!data) return;
+  const trip = data.trip;
+  if (action === 'export-csv') exportDetailCsv();
+  else if (action === 'export-txt') exportDetailTxt();
+  else if (action === 'copy-share') {
+    const input = document.getElementById('detailShareInput');
+    const ok = await copyText(input?.value || '');
+    showToast(ok ? 'Link copiado' : 'Não foi possível copiar');
+  } else if (action === 'create-share') {
+    const hours = Number(document.getElementById('detailShareHours')?.value) || 72;
+    btn.disabled = true;
+    await createShareNow({ ...trip, _remoteOnly: data.remoteOnly }, hours);
+    btn.disabled = false;
+  } else if (action === 'revoke-share') {
+    btn.disabled = true;
+    await revokeShareNow({ ...trip, _remoteOnly: data.remoteOnly });
+    btn.disabled = false;
+  } else if (action === 'delete-trip') {
+    if (data.isActive) {
+      showToast('Finalize o trajeto antes de excluí-lo');
+      return;
+    }
+    if (!window.confirm(`Excluir "${trip.name}"? Essa ação apaga o trajeto do aparelho e do servidor.`)) return;
+    btn.disabled = true;
+    try {
+      if (navigator.onLine) {
+        try { await deleteTripRemote(trip.id); } catch (err) { if (err.status !== 404) await queueTripDeletion(trip.id); }
+      } else {
+        await queueTripDeletion(trip.id);
+      }
+      if (!data.remoteOnly) await deleteTripLocal(trip.id);
+      state.detailData = null;
+      state.historyTripId = null;
+      await refreshHistoryList();
+      renderHistoryList();
+      updateSyncStatus();
+      showToast('Trajeto excluído');
+      requestSync(false);
+    } catch (err) {
+      showToast(err.message || 'Não foi possível excluir');
+      btn.disabled = false;
+    }
+  }
+}
+
+function showHistoryPanel() {
+  el.historyPanel.classList.remove('hidden');
+  document.body.classList.add('history-open');
+  state.historyView = 'list';
+  renderHistoryList();
+  refreshHistoryList().catch(() => {});
+  if (navigator.onLine) requestSync(false);
+}
+
+function hideHistoryPanel() {
+  el.historyPanel.classList.add('hidden');
+  document.body.classList.remove('history-open');
+  if (state.detailMap) {
+    try { state.detailMap.remove(); } catch { /* ignore */ }
+    state.detailMap = null;
+  }
+  state.historyView = 'list';
+  state.detailData = null;
+}
+
+/* ---------- Eventos gerais ---------- */
+
+async function markPoint() {
+  const trip = state.activeTrip;
+  if (!trip) {
+    showToast('Inicie um trajeto para marcar pontos');
+    return;
+  }
+  if (trip.status !== 'active') {
+    showToast('Retome o trajeto antes de marcar um ponto');
+    return;
+  }
+  const f = state.speed.lastFix;
+  if (!f) {
+    showToast('Aguardando sinal de GPS');
+    return;
+  }
+  if (state.activePoints.length >= MAX_TRACK) {
+    showToast('Limite de pontos atingido');
+    return;
+  }
+  const seqRecord = addRecord(trip, {
+    type: 'point', t: Date.now(), lat: f.lat, lon: f.lon, alt: f.alt, acc: f.acc,
+    kmh: Math.round(state.speed.smoothed * 10) / 10, heading: f.heading, mark: true,
+  });
+  state.activePoints.push({
+    seq: seqRecord.seq, t: seqRecord.t, lat: seqRecord.lat, lon: seqRecord.lon, alt: seqRecord.alt,
+    acc: seqRecord.acc, kmh: seqRecord.kmh, heading: seqRecord.heading, mark: true,
+  });
+  recordEvent(trip, 'mark', { lat: f.lat, lon: f.lon });
+  showToast('Ponto marcado');
+  vibrate(18);
+  flushBuffer(trip).then(() => {
+    requestSync(false);
+    if (activeSheetId === 'tripSheet') refreshTripSheetLive();
+  });
+}
+
+async function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    else await document.exitFullscreen();
+  } catch {
+    showToast('Tela cheia indisponível neste navegador');
+  }
+}
+
+function bindEvents() {
+  el.speedTap.addEventListener('click', () => {
+    audio.unlock();
+    if (state.activeTrip) openTripSheet();
+    else openStartSheet();
+  });
+
+  el.historyBtn.addEventListener('click', () => {
+    closeSheets();
+    showHistoryPanel();
+  });
+  el.settingsBtn.addEventListener('click', () => {
+    audio.unlock();
+    openSettingsSheet();
+  });
+  el.fullscreenBtn.addEventListener('click', toggleFullscreen);
+  el.overlay.addEventListener('click', closeSheets);
+  document.querySelectorAll('[data-close-sheet]').forEach((btn) => btn.addEventListener('click', closeSheets));
+
+  el.startTripBtn.addEventListener('click', startTrip);
+  el.destInput.addEventListener('input', runDestSearch);
+  el.destClearBtn.addEventListener('click', () => {
+    resetDestSearch();
+    el.destInput.focus();
+  });
+  el.editDefaultsBtn.addEventListener('click', () => openSettingsSheet());
+
+  el.pauseBtn.addEventListener('click', async () => {
+    audio.unlock();
+    const trip = state.activeTrip;
+    if (!trip) return;
+    if (trip.status === 'active') await pauseTrip();
+    else await resumeTrip();
+  });
+  el.markBtn.addEventListener('click', markPoint);
+  el.finishBtn.addEventListener('click', async () => {
+    if (!state.activeTrip) return;
+    audio.unlock();
+    if (!window.confirm('Parar e finalizar este trajeto? Ele ficará salvo no histórico.')) return;
+    await finishTrip();
+  });
+  el.openDetailFromSheetBtn.addEventListener('click', () => {
+    if (!state.activeTrip) return;
+    const id = state.activeTrip.id;
+    closeSheets();
+    el.historyPanel.classList.remove('hidden');
+    refreshHistoryList().catch(() => {});
+    openHistoryDetail(id);
+  });
+  el.shareBox.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-share-action]');
+    if (!btn || !state.activeTrip) return;
+    handleShareAction(btn.dataset.shareAction, el.shareBox, state.activeTrip);
+  });
+
+  el.saveSettingsBtn.addEventListener('click', saveSettings);
+  bindSettingsEditor();
+
+  el.summaryOpenDetailBtn.addEventListener('click', () => {
+    if (!state.summaryData) return;
+    const id = state.summaryData.trip.id;
+    closeSheets();
+    el.historyPanel.classList.remove('hidden');
+    refreshHistoryList().catch(() => {});
+    openHistoryDetail(id);
+  });
+  el.summaryExportCsvBtn.addEventListener('click', () => {
+    if (!state.summaryData) return;
+    const { trip, points } = state.summaryData;
+    if (!points.length) { showToast('Nenhum ponto para exportar'); return; }
+    downloadBlob(`veloff-${timestampSlug(trip.startedAt)}.csv`, new Blob([exportTripCsv(trip, points)], { type: 'text/csv;charset=utf-8' }));
+    showToast('CSV exportado');
+  });
+  el.summaryExportTxtBtn.addEventListener('click', () => {
+    if (!state.summaryData) return;
+    const { trip, points, events } = state.summaryData;
+    downloadBlob(`veloff-${timestampSlug(trip.startedAt)}.txt`, new Blob([tripTxtFromData(trip, points, events)], { type: 'text/plain;charset=utf-8' }));
+    showToast('TXT exportado');
+  });
+
+  el.historyBackBtn.addEventListener('click', () => {
+    if (state.historyView === 'detail') {
+      renderHistoryList();
+      refreshHistoryList().catch(() => {});
+    } else {
+      hideHistoryPanel();
+    }
+  });
+  el.historyRefreshBtn.addEventListener('click', async () => {
+    if (state.historyView === 'detail' && state.historyTripId) {
+      await openHistoryDetail(state.historyTripId);
+    } else {
+      await refreshHistoryList();
+    }
+    requestSync(true);
+  });
+  el.historyBody.addEventListener('click', (e) => {
+    const actionBtn = e.target.closest('[data-action]');
+    if (actionBtn) {
+      e.preventDefault();
+      handleDetailAction(actionBtn.dataset.action, actionBtn);
+      return;
+    }
+    const card = e.target.closest('[data-trip-id]');
+    if (card) openHistoryDetail(card.dataset.tripId);
+  });
+  el.syncPill.addEventListener('click', () => requestSync(true));
+
+  el.installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    try { await deferredPrompt.userChoice; } catch { /* ignore */ }
+    deferredPrompt = null;
+    el.installBtn.classList.add('hidden');
+  });
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    el.installBtn.classList.remove('hidden');
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    el.installBtn.classList.add('hidden');
+    showToast('Aplicativo instalado');
+  });
+
+  const onOnline = () => {
+    updateNet();
+    requestSync(false);
+    const trip = state.activeTrip;
+    if (trip) {
+      if (trip.wantShare) ensureShareIfNeeded(trip);
+      if (trip.destinationLat != null && trip.destinationLon != null && trip.routeStatus !== 'ready') prepareRoute(trip);
+    }
+    updateSyncStatus();
+  };
+  const onOffline = () => {
+    updateNet();
+    updateSyncStatus();
+  };
+  window.addEventListener('online', onOnline);
+  window.addEventListener('offline', onOffline);
+  window.addEventListener('pagehide', () => {
+    const trip = state.activeTrip;
+    if (!trip) return;
+    touchTiming(trip);
+    writeTrip(trip).catch(() => {});
+    flushBuffer(trip).catch(() => {});
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      const trip = state.activeTrip;
+      if (trip) {
+        touchTiming(trip);
+        writeTrip(trip).catch(() => {});
+        if (trip.status === 'active') flushBuffer(trip).then(() => requestSync(false));
+      }
+      return;
+    }
+    if (state.activeTrip?.status === 'active') acquireWakeLock();
+    if (navigator.onLine) requestSync(false);
+    if (state.historyView === 'list' && !el.historyPanel.classList.contains('hidden')) refreshHistoryList().catch(() => {});
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (activeSheetId) closeSheets();
+      else if (!el.historyPanel.classList.contains('hidden')) {
+        if (state.historyView === 'detail') {
+          renderHistoryList();
+          refreshHistoryList().catch(() => {});
+        } else hideHistoryPanel();
+      }
+    }
+  });
+  window.addEventListener('pointerdown', () => { audio.unlock(); }, { once: true, passive: true });
+}
+
+/* ---------- Inicialização ---------- */
+
+async function restoreActiveTrip() {
+  const id = await getMeta('activeTripId');
+  if (!id) return false;
+  const trip = await getTrip(id);
+  if (!trip || trip.status === 'finished') {
+    await setMeta('activeTripId', null).catch(() => {});
+    return false;
+  }
+  const { points, events } = await getTripData(id);
+  const chunks = await getChunksByTrip(id);
+  if (trip.status === 'active') {
+    const elapsed = trip.activeMs ?? trip.elapsedMs ?? 0;
+    trip.activeMs = elapsed;
+    trip.elapsedMs = elapsed;
+    trip.resumeAt = 0;
+    trip.status = 'paused';
+    await putTrip(trip);
+  }
+  if (!Array.isArray(trip.firedReminders)) trip.firedReminders = {};
+  if (!Array.isArray(trip.cityVisits)) trip.cityVisits = [];
+  state.activeTrip = trip;
+  state.activePoints = points;
+  state.activeEvents = events;
+  state.pendingRecords = [];
+  state.nextSeq = Math.max(0, ...points.map((p) => p.seq || 0), ...events.map((e) => e.seq || 0)) + 1;
+  state.chunkOrder = chunks.length + 1;
+  state.currentCity = trip.currentCity || null;
+  state.cityCandidate = null;
+  state.lastCityCheck = null;
+  state.lastLivePush = 0;
+  state.lastTripPersist = Date.now();
+  state.lastFlush = Date.now();
+  renderCityPill();
+  return true;
+}
+
+async function tick() {
+  const trip = state.activeTrip;
+  if (trip) {
+    renderTripHUD();
+    if (trip.status === 'active') {
+      checkReminders(trip);
+      if (state.pendingRecords.length && Date.now() - state.lastFlush >= 5000) {
+        flushBuffer(trip).then(() => requestSync(false));
+      }
+      if (Date.now() - state.lastTripPersist >= 3000) persistActiveTrip(false);
+      if (Date.now() - state.lastLivePush >= 5000) pushLive(trip, false);
+    }
+    if (activeSheetId === 'tripSheet' && !document.hidden) refreshTripSheetLive();
+  }
+  if (Date.now() - state.lastSyncStatusUpdate >= 4000) updateSyncStatus();
+}
+
+async function init() {
+  try {
+    const storedSettings = await getMeta('settings');
+    state.settings = normalizeSettings(storedSettings);
+  } catch {
+    state.settings = normalizeSettings(null);
+  }
+  applyVisibility(state.settings.visibility, false);
+  bindVisibilityRail();
+  bindEvents();
+  updateNet();
+  renderSpeed(0);
+  updateSpeedAppearance(0);
+
+  const restored = await restoreActiveTrip().catch(() => false);
+  updateModeUI();
+  renderCityPill();
+
+  if (restored) {
+    showToast('Trajeto anterior restaurado como pausado — toque na velocidade para retomar', 4200);
+  }
+
+  startWatch();
+  state.initialized = true;
+  setInterval(() => { tick().catch(() => {}); }, 500);
+
+  if (navigator.onLine) {
+    requestSync(false);
+    ensureDevice().catch(() => {});
+  }
+  updateSyncStatus();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+}
+
+init().catch((err) => {
+  console.error('[VELOFF] falha ao iniciar', err);
+  showToast('Falha ao iniciar o VELOFF — recarregue a página', 5000);
+});

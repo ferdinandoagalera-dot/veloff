@@ -1,10 +1,24 @@
-const CACHE = 'veloff-v1';
-const ASSETS = [
+const CACHE = 'veloff-v2';
+const PRECACHE = [
   './',
   './index.html',
+  './live.html',
   './styles.css',
+  './live.css',
   './app.js',
+  './live.js',
   './manifest.webmanifest',
+  './js/util.js',
+  './js/store.js',
+  './js/api.js',
+  './js/audio.js',
+  './vendor/leaflet/leaflet.js',
+  './vendor/leaflet/leaflet.css',
+  './vendor/leaflet/images/layers.png',
+  './vendor/leaflet/images/layers-2x.png',
+  './vendor/leaflet/images/marker-icon.png',
+  './vendor/leaflet/images/marker-icon-2x.png',
+  './vendor/leaflet/images/marker-shadow.png',
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -15,7 +29,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => cache.addAll(PRECACHE))
       .then(() => self.skipWaiting())
   );
 });
@@ -29,12 +43,36 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function isLivePage(pathname) {
+  return /^\/live\/[^/]+\/?$/.test(pathname) || pathname === '/live.html';
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
+
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match(req, { ignoreSearch: true });
+          if (cached) return cached;
+          return caches.match(isLivePage(url.pathname) ? './live.html' : './index.html');
+        })
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
@@ -46,11 +84,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => {
-          if (cached) return cached;
-          if (req.mode === 'navigate') return caches.match('./index.html');
-          return Response.error();
-        });
+        .catch(() => cached || Response.error());
       return cached || network;
     })
   );

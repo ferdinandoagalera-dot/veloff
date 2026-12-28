@@ -1,7 +1,7 @@
 {
   "name": "VELOFF — Medidor de Velocidade GPS",
   "short_name": "VELOFF",
-  "description": "Velocímetro GPS offline com HUD futurístico, recorde localizado, trajeto e telemetria.",
+  "description": "Velocímetro GPS com trajetos em SQLite, checklist falado, alertas de velocidade e cidade, progresso de rota, exportação TXT/CSV, live e replay.",
   "lang": "pt-BR",
   "dir": "ltr",
   "start_url": "./index.html",

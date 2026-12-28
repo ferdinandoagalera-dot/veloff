@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<base href="/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#050510">
+<title>VELOFF Live</title>
+<link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="./live.css">
+</head>
+<body>
+<header class="live-top">
+  <div class="live-brand">
+    <span class="live-mark" aria-hidden="true">◢</span>
+    <span class="live-name">VELOFF</span>
+    <span class="live-tag">LIVE</span>
+  </div>
+  <div id="liveStatus" class="live-pill">CONECTANDO…</div>
+</header>
+
+<main id="liveMain" class="live-layout">
+  <section class="live-map-wrap" aria-label="Mapa do trajeto">
+    <div id="liveMap"></div>
+  </section>
+  <aside class="live-panel">
+    <div class="live-heading">
+      <h1 id="liveTitle">Trajeto</h1>
+      <div id="liveSub" class="live-sub">Carregando dados…</div>
+    </div>
+
+    <div class="live-speed-block">
+      <div class="live-speed"><span id="liveSpeed">—</span><small>km/h</small></div>
+      <div id="liveCity" class="live-city">Localidade aguardando sinal</div>
+    </div>
+
+    <div id="liveProgressSection" class="live-section hidden">
+      <div class="live-section-title">DESTINO E PROGRESSO</div>
+      <div class="live-progress-head"><span id="liveDest">—</span><b id="livePct">0%</b></div>
+      <div class="live-progress-track"><div id="liveProgressBar" class="live-progress-bar"></div></div>
+      <div class="live-progress-foot"><span id="liveRemain">—</span><span id="liveEta">—</span></div>
+    </div>
+
+    <div class="live-stats">
+      <div><small>DISTÂNCIA</small><b id="liveDistance">—</b></div>
+      <div><small>TEMPO</small><b id="liveElapsed">—</b></div>
+      <div><small>MÁXIMA</small><b id="liveMax">—</b></div>
+      <div><small>PONTOS</small><b id="livePoints">0</b></div>
+    </div>
+
+    <div id="replayControls" class="live-section replay hidden">
+      <div class="live-section-title">REPLAY DO TRAJETO</div>
+      <div class="replay-row">
+        <button id="replayPlayBtn" class="replay-btn" type="button" aria-label="Reproduzir replay">▶</button>
+        <input id="replayRange" type="range" min="0" max="0" value="0" step="1" aria-label="Posição do replay">
+      </div>
+      <div class="live-progress-foot"><span id="replayClock">00:00:00</span><span id="replayInfo">—</span></div>
+    </div>
+
+    <div class="live-foot">
+      <span id="liveUpdated">Última atualização: —</span>
+      <span>Link privado · não indexado</span>
+    </div>
+  </aside>
+</main>
+
+<section id="liveError" class="live-error hidden">
+  <div class="live-error-card">
+    <div class="live-error-mark">◢</div>
+    <h1>Link indisponível</h1>
+    <p id="liveErrorText">Este link ao vivo não existe, expirou ou foi cancelado.</p>
+    <p class="live-error-hint">Peça um novo link ao motorista pelo VELOFF.</p>
+  </div>
+</section>
+
+<script src="./vendor/leaflet/leaflet.js"></script>
+<script type="module" src="./live.js"></script>
+</body>
+</html>
