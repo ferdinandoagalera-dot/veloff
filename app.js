@@ -1,5 +1,5 @@
 import {
-  clamp, clampNum, fmt1, fmtInt, fmtDuration, fmtDistance, fmtEta, fmtShortClock,
+  clamp, clampNum, fmt1, fmt2, fmtInt, fmtDuration, fmtDistance, fmtEta, fmtShortClock,
   fmtDateTime, escapeHtml, uuid, debounce, haversine, bearing, normHeading,
   progressOnRoute, straightProgress, estimateEta, downsampleRoute, tripTxtHeader, exportTripCsv,
   downloadBlob, timestampSlug,
@@ -23,6 +23,8 @@ const root = document.documentElement;
 const el = {
   netPill: $id('netPill'),
   installBtn: $id('installBtn'),
+  dataPanelBtn: $id('dataPanelBtn'),
+  camBtn: $id('camBtn'),
   historyBtn: $id('historyBtn'),
   settingsBtn: $id('settingsBtn'),
   fullscreenBtn: $id('fullscreenBtn'),
@@ -33,6 +35,59 @@ const el = {
   speedStage: $id('speedStage'),
   speedTap: $id('speedTap'),
   speedValue: $id('speedValue'),
+  speedMs: $id('speedMs'),
+  peakBadge: $id('peakBadge'),
+  gaugeWrap: $id('gaugeWrap'),
+  gaugeTicks: $id('gaugeTicks'),
+  gaugeProgress: $id('gaugeProgress'),
+  gaugeTip: $id('gaugeTip'),
+  peakMarker: $id('peakMarker'),
+  compass: document.querySelector('.compass'),
+  compassArrow: $id('compassArrow'),
+  headingText: $id('headingText'),
+  dataPanel: $id('dataPanel'),
+  statTimeVal: $id('statTimeVal'),
+  statDistVal: $id('statDistVal'),
+  statDistUnit: $id('statDistUnit'),
+  statAvgVal: $id('statAvgVal'),
+  statAvgMoveVal: $id('statAvgMoveVal'),
+  statMaxVal: $id('statMaxVal'),
+  statMovingVal: $id('statMovingVal'),
+  statAltVal: $id('statAltVal'),
+  statAccVal: $id('statAccVal'),
+  elevUp: $id('elevUp'),
+  elevDown: $id('elevDown'),
+  elevMax: $id('elevMax'),
+  elevMin: $id('elevMin'),
+  spark: $id('spark'),
+  route: $id('route'),
+  routePoints: $id('routePoints'),
+  recordCard: $id('recordCard'),
+  recordSpeed: $id('recordSpeed'),
+  recordInfo: $id('recordInfo'),
+  copyRecordBtn: $id('copyRecordBtn'),
+  mapRecordLink: $id('mapRecordLink'),
+  goalRail: $id('goalRail'),
+  goalFill: $id('goalFill'),
+  goalValue: $id('goalValue'),
+  goalKm: $id('goalKm'),
+  camWindow: $id('camWindow'),
+  camVideo: $id('camVideo'),
+  camStatus: $id('camStatus'),
+  camToggleBtn: $id('camToggleBtn'),
+  camFlipBtn: $id('camFlipBtn'),
+  camCloseBtn: $id('camCloseBtn'),
+  camLiveBtn: $id('camLiveBtn'),
+  camServices: $id('camServices'),
+  configPanel: $id('configPanel'),
+  configCloseBtn: $id('configCloseBtn'),
+  profileNameInput: $id('profileNameInput'),
+  dailyGoalInput: $id('dailyGoalInput'),
+  dataPanelOpenCheck: $id('dataPanelOpenCheck'),
+  gaugeMaxInput: $id('gaugeMaxInput'),
+  band1Input: $id('band1Input'),
+  band2Input: $id('band2Input'),
+  band3Input: $id('band3Input'),
   tripStrip: $id('tripStrip'),
   tripNameMini: $id('tripNameMini'),
   tripStatusMini: $id('tripStatusMini'),
@@ -73,7 +128,6 @@ const el = {
   shareBox: $id('shareBox'),
   sheetReminders: $id('sheetReminders'),
   openDetailFromSheetBtn: $id('openDetailFromSheetBtn'),
-  settingsSheet: $id('settingsSheet'),
   soundCheck: $id('soundCheck'),
   voiceCheck: $id('voiceCheck'),
   volumeValue: $id('volumeValue'),
@@ -114,6 +168,7 @@ const DEFAULT_REMINDERS = [
   { id: 'pausa', label: 'Fazer uma pausa', afterMin: 120, repeatMin: 0 },
 ];
 const DEFAULT_SETTINGS = {
+  profileName: '',
   visibility: 55,
   sound: true,
   voice: true,
@@ -124,10 +179,28 @@ const DEFAULT_SETTINGS = {
   checklist: DEFAULT_CHECKLIST,
   reminders: DEFAULT_REMINDERS,
   liveDefault: true,
+  dailyGoalKm: 100,
+  dataPanelOpen: false,
+  gaugeMax: 200,
+  colorBands: { green: 60, orange: 110, magenta: 160 },
 };
+const SETTINGS_KEY = 'veloff.user.local.settings';
 const MAX_TRACK = 20000;
 const ACCEPT_ACCURACY = 60;
 const MOVING_SPEED = 2;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const CX = 160;
+const CY = 160;
+const ARC_R = 112;
+const HISTORY_MS = 60000;
+
+function normalizeBands(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const green = clamp(Number.isFinite(Number(src.green)) ? Number(src.green) : 60, 20, 300);
+  const orange = Math.max(green + 5, clamp(Number.isFinite(Number(src.orange)) ? Number(src.orange) : 110, 20, 350));
+  const magenta = Math.max(orange + 5, clamp(Number.isFinite(Number(src.magenta)) ? Number(src.magenta) : 160, 20, 400));
+  return { green, orange, magenta };
+}
 
 function normalizeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -151,6 +224,7 @@ function normalizeSettings(raw) {
       .filter((it) => it.label)
     : DEFAULT_REMINDERS.map((it) => ({ ...it }));
   return {
+    profileName: String(src.profileName || '').trim().slice(0, 60),
     visibility: num(Number(src.visibility), 55, 0, 100),
     sound: src.sound !== false,
     voice: src.voice !== false,
@@ -161,6 +235,10 @@ function normalizeSettings(raw) {
     checklist,
     reminders,
     liveDefault: src.liveDefault !== false,
+    dailyGoalKm: num(Number(src.dailyGoalKm), 100, 0, 1000),
+    dataPanelOpen: src.dataPanelOpen === true,
+    gaugeMax: num(Number(src.gaugeMax), 200, 120, 400),
+    colorBands: normalizeBands(src.colorBands),
   };
 }
 
@@ -178,6 +256,15 @@ const state = {
   },
   overspeed: false,
   lastOverspeedAlertAt: 0,
+  maxSpeed: 0,
+  maxPos: null,
+  maxTime: 0,
+  altitude: { min: null, max: null, up: 0, down: 0, last: null },
+  history: [],
+  kmTodayBase: 0,
+  kmTodayDay: '',
+  camStream: null,
+  camFacing: 'environment',
   watchId: null,
   wakeLock: null,
   activeTrip: null,
@@ -212,6 +299,7 @@ const state = {
 
 let toastTimer = null;
 let bannerTimer = null;
+let lastRecordToast = 0;
 let deferredPrompt = null;
 let startTripBusy = false;
 let activeSheetId = null;
@@ -322,8 +410,25 @@ function applyVisibility(value, persist = true) {
   if (persist) persistSettingsSoon();
 }
 
+function loadSettingsLocal() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch { /* ignore */ }
+  return null;
+}
+
+function saveSettingsLocal(settings) {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const persistSettingsSoon = debounce(() => {
-  setMeta('settings', state.settings).catch(() => {});
+  saveSettingsLocal(state.settings);
 }, 250);
 
 function visibilityFromPointer(clientY) {
@@ -361,7 +466,43 @@ function bindVisibilityRail() {
   });
 }
 
-/* ---------- Aparência do velocímetro ---------- */
+/* ---------- Mostrador e aparência do velocímetro ---------- */
+
+function gaugeMax() {
+  return clamp(Number(state.settings.gaugeMax) || 200, 120, 400);
+}
+
+function buildTicks() {
+  const max = gaugeMax();
+  const frag = document.createDocumentFragment();
+  el.gaugeTicks.replaceChildren();
+  const drawTick = (v) => {
+    const major = v % 50 === 0;
+    const ang = toRad(135 + (270 * v) / max);
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const rOuter = major ? 132 : 127;
+    const rInner = 123;
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', (CX + cos * rOuter).toFixed(2));
+    line.setAttribute('y1', (CY + sin * rOuter).toFixed(2));
+    line.setAttribute('x2', (CX + cos * rInner).toFixed(2));
+    line.setAttribute('y2', (CY + sin * rInner).toFixed(2));
+    line.setAttribute('class', `tick-line${major ? ' major' : ''}`);
+    frag.appendChild(line);
+    if (major && v > 0 && v < max) {
+      const text = document.createElementNS(SVG_NS, 'text');
+      text.setAttribute('x', (CX + cos * 142).toFixed(2));
+      text.setAttribute('y', (CY + sin * 142).toFixed(2));
+      text.setAttribute('class', 'tick-label');
+      text.textContent = String(v);
+      frag.appendChild(text);
+    }
+  };
+  for (let v = 0; v <= max; v += 10) drawTick(v);
+  if (max % 10) drawTick(max);
+  el.gaugeTicks.appendChild(frag);
+}
 
 function updateSpeedAppearance(speed) {
   const limit = state.settings.overspeedLimit;
@@ -370,8 +511,19 @@ function updateSpeedAppearance(speed) {
   else if (limit <= 0 || speed < limit - 5) state.overspeed = false;
 
   const red = state.overspeed || state.settings.alwaysRed;
-  root.style.setProperty('--speed-color', red ? '#ff2f43' : '#f4f7ff');
-  root.style.setProperty('--speed-glow', red ? 'rgba(255, 47, 67, 0.5)' : 'rgba(0, 245, 255, 0.35)');
+  let color = '#00f5ff';
+  let glow = 'rgba(0, 245, 255, 0.55)';
+  if (red) {
+    color = '#ff2f43';
+    glow = 'rgba(255, 47, 67, 0.5)';
+  } else {
+    const b = state.settings.colorBands;
+    if (speed >= b.magenta) { color = '#ff2bd6'; glow = 'rgba(255, 43, 214, 0.6)'; }
+    else if (speed >= b.orange) { color = '#ff8a00'; glow = 'rgba(255, 138, 0, 0.55)'; }
+    else if (speed >= b.green) { color = '#c6ff00'; glow = 'rgba(198, 255, 0, 0.5)'; }
+  }
+  root.style.setProperty('--speed-color', color);
+  root.style.setProperty('--speed-glow', glow);
   el.speedStage.classList.toggle('overspeed', state.overspeed);
   return { wasOver, isOver: state.overspeed };
 }
@@ -379,6 +531,562 @@ function updateSpeedAppearance(speed) {
 function renderSpeed(kmh) {
   const safe = clampNum(kmh);
   el.speedValue.textContent = String(Math.round(safe));
+  if (el.speedMs) el.speedMs.textContent = fmt1(safe / 3.6);
+  if (!el.gaugeProgress) return;
+  const max = gaugeMax();
+  const frac = Math.min(safe, max) / max;
+  el.gaugeProgress.style.strokeDashoffset = String(75 * (1 - frac));
+  const ang = toRad(135 + 270 * frac);
+  const tipX = CX + Math.cos(ang) * ARC_R;
+  const tipY = CY + Math.sin(ang) * ARC_R;
+  el.gaugeTip.setAttribute('cx', tipX.toFixed(2));
+  el.gaugeTip.setAttribute('cy', tipY.toFixed(2));
+  el.gaugeTip.style.opacity = safe > 0.6 ? '1' : '0';
+}
+
+function updatePeakMarker() {
+  if (el.peakBadge) el.peakBadge.textContent = String(Math.round(state.maxSpeed || 0));
+  if (!el.peakMarker) return;
+  if (state.maxSpeed > 0) {
+    const max = gaugeMax();
+    const frac = Math.min(state.maxSpeed, max) / max;
+    const ang = toRad(135 + 270 * frac);
+    const x = CX + Math.cos(ang) * ARC_R;
+    const y = CY + Math.sin(ang) * ARC_R;
+    el.peakMarker.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`);
+    el.peakMarker.classList.remove('is-hidden');
+  } else {
+    el.peakMarker.classList.add('is-hidden');
+  }
+}
+
+function updateCompass() {
+  if (!el.compass) return;
+  const heading = state.speed.heading;
+  if (heading == null || !Number.isFinite(heading)) {
+    el.compass.classList.add('no-heading');
+    if (el.headingText) el.headingText.textContent = '—°';
+    return;
+  }
+  el.compass.classList.remove('no-heading');
+  el.compassArrow.setAttribute('transform', `rotate(${heading.toFixed(1)} 40 40)`);
+  if (el.headingText) el.headingText.textContent = `${Math.round(heading)}°`;
+}
+
+/* ---------- Recorde, altitude e histórico de velocidade ---------- */
+
+function registerMax(kmh, fix) {
+  const prev = state.maxSpeed;
+  state.maxSpeed = kmh;
+  state.maxPos = { lat: fix.lat, lon: fix.lon, acc: fix.acc, alt: fix.alt };
+  state.maxTime = fix.t;
+  updatePeakMarker();
+  updateRecordUI();
+  if (el.recordCard) {
+    el.recordCard.classList.remove('flash');
+    void el.recordCard.offsetWidth;
+    el.recordCard.classList.add('flash');
+  }
+  if (kmh >= 5) vibrate(35);
+  const now = Date.now();
+  const worthy = kmh >= 5 && (prev === 0 ? kmh >= 10 : kmh - prev >= 1.5) && now - lastRecordToast > 2500;
+  if (worthy) {
+    lastRecordToast = now;
+    showToast(`Novo recorde: ${fmt1(kmh)} km/h`);
+  }
+}
+
+function updateRecordUI() {
+  if (!el.recordSpeed || !el.recordInfo) return;
+  const has = state.maxSpeed > 0 && state.maxPos;
+  el.recordSpeed.textContent = has ? `${fmt1(state.maxSpeed)} km/h` : '— km/h';
+  if (has) {
+    const p = state.maxPos;
+    const when = state.maxTime
+      ? new Date(state.maxTime).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+      : '—';
+    const alt = Number.isFinite(p.alt) ? ` · ${Math.round(p.alt)} m` : '';
+    el.recordInfo.innerHTML = `Lat ${p.lat.toFixed(5)} · Lon ${p.lon.toFixed(5)}<br><small>±${Math.round(p.acc || 0)} m · ${when}${alt}</small>`;
+    el.mapRecordLink.setAttribute('href', `https://www.google.com/maps?q=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`);
+  } else {
+    el.recordInfo.textContent = 'Ainda sem recorde registrado.';
+    el.mapRecordLink.removeAttribute('href');
+  }
+  el.copyRecordBtn.classList.toggle('is-disabled', !has);
+  el.mapRecordLink.classList.toggle('is-disabled', !has);
+}
+
+function updateAltitude(fix) {
+  if (fix.alt == null) return;
+  const a = state.altitude;
+  if (a.last != null) {
+    const diff = fix.alt - a.last;
+    if (diff > 0.6) { a.up += diff; a.last = fix.alt; }
+    else if (diff < -0.6) { a.down += -diff; a.last = fix.alt; }
+  } else {
+    a.last = fix.alt;
+  }
+  if (a.min == null || fix.alt < a.min) a.min = fix.alt;
+  if (a.max == null || fix.alt > a.max) a.max = fix.alt;
+}
+
+function pruneHistory(now) {
+  while (state.history.length && now - state.history[0].t > HISTORY_MS + 2000) state.history.shift();
+}
+
+function setupCanvas(canvas) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return null;
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function drawSpark() {
+  if (!el.spark || el.dataPanel.classList.contains('hidden')) return;
+  const c = setupCanvas(el.spark);
+  if (!c) return;
+  const { ctx, w, h } = c;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(120,140,255,.1)';
+  for (let i = 1; i < 4; i++) {
+    const y = Math.round((h * i) / 4) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  const now = Date.now();
+  const hist = state.history;
+  pruneHistory(now);
+
+  ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+
+  if (hist.length < 2) {
+    ctx.fillStyle = 'rgba(143,152,196,.65)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('AGUARDANDO DADOS DE VELOCIDADE…', w / 2, h / 2);
+    return;
+  }
+
+  let maxV = 20;
+  for (const p of hist) if (p.kmh > maxV) maxV = p.kmh;
+  maxV = Math.max(20, Math.ceil((maxV * 1.15) / 10) * 10);
+
+  const padL = 40;
+  const padR = 12;
+  const padT = 12;
+  const padB = 14;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const xOf = (t) => padL + plotW * (1 - (now - t) / HISTORY_MS);
+  const yOf = (v) => padT + plotH * (1 - Math.min(v, maxV) / maxV);
+
+  const visible = hist.filter((p) => xOf(p.t) >= padL - 4);
+  if (visible.length < 2) {
+    ctx.fillStyle = 'rgba(143,152,196,.65)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('AGUARDANDO DADOS DE VELOCIDADE…', w / 2, h / 2);
+    return;
+  }
+
+  const first = visible[0];
+  const last = visible[visible.length - 1];
+  const firstX = xOf(first.t);
+  const lastX = xOf(last.t);
+  const lastY = yOf(last.kmh);
+
+  const trace = () => {
+    ctx.beginPath();
+    visible.forEach((p, i) => {
+      const x = xOf(p.t);
+      const y = yOf(p.kmh);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+  };
+
+  ctx.save();
+  const fillGrad = ctx.createLinearGradient(0, padT, 0, h - padB);
+  fillGrad.addColorStop(0, 'rgba(0,245,255,.32)');
+  fillGrad.addColorStop(1, 'rgba(0,245,255,0)');
+  trace();
+  ctx.lineTo(lastX, h - padB);
+  ctx.lineTo(firstX, h - padB);
+  ctx.closePath();
+  ctx.fillStyle = fillGrad;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = '#00f5ff';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(0,245,255,.8)';
+  ctx.shadowBlur = 10;
+  trace();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.fillStyle = '#eaffff';
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(143,152,196,.8)';
+  ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(maxV), padL - 7, padT + 2);
+  ctx.fillText('0', padL - 7, h - padB);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(143,152,196,.55)';
+  ctx.fillText('km/h', 10, 9);
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('agora', w - 8, h - 4);
+}
+
+function drawRoute() {
+  if (!el.route || el.dataPanel.classList.contains('hidden')) return;
+  const c = setupCanvas(el.route);
+  if (!c) return;
+  const { ctx, w, h } = c;
+  ctx.clearRect(0, 0, w, h);
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(120,140,255,.07)';
+  const grid = 32;
+  for (let x = grid; x < w; x += grid) {
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, h);
+    ctx.stroke();
+  }
+  for (let y = grid; y < h; y += grid) {
+    ctx.beginPath();
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(w, y + 0.5);
+    ctx.stroke();
+  }
+
+  ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(143,152,196,.7)';
+  ctx.fillText('N ↑', 10, 9);
+
+  const pts = state.activePoints;
+  if (!pts.length) {
+    ctx.fillStyle = 'rgba(143,152,196,.65)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('SEM TRAJETO AINDA', w / 2, h / 2 - 6);
+    ctx.font = '500 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = 'rgba(143,152,196,.5)';
+    ctx.fillText('o desenho aparece ao iniciar a viagem', w / 2, h / 2 + 12);
+    return;
+  }
+
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  for (const p of pts) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lon < minLon) minLon = p.lon;
+    if (p.lon > maxLon) maxLon = p.lon;
+  }
+
+  const midLat = (minLat + maxLat) / 2;
+  const kx = Math.cos(toRad(midLat)) || 1;
+  const spanX = (maxLon - minLon) * kx;
+  const spanY = maxLat - minLat;
+  const pad = 24;
+  const plot = Math.max(40, Math.min(w - pad * 2, h - pad * 2));
+  const span = Math.max(spanX, spanY, 0.00045) * 1.12;
+  const scale = plot / span;
+  const cx = ((minLon + maxLon) / 2) * kx;
+  const cy = (minLat + maxLat) / 2;
+  const toX = (lon) => w / 2 + (lon * kx - cx) * scale;
+  const toY = (lat) => h / 2 - (lat - cy) * scale;
+
+  const trace = () => {
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const x = toX(pts[i].lon);
+      const y = toY(pts[i].lat);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+  };
+
+  const lineGrad = ctx.createLinearGradient(0, 0, w, 0);
+  lineGrad.addColorStop(0, '#00f5ff');
+  lineGrad.addColorStop(0.55, '#7b5cff');
+  lineGrad.addColorStop(1, '#ff2bd6');
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,245,255,.7)';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = lineGrad;
+  ctx.lineWidth = 3.2;
+  trace();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(255,255,255,.5)';
+  ctx.lineWidth = 1;
+  trace();
+  ctx.stroke();
+
+  for (const p of pts) {
+    if (!p.mark) continue;
+    const x = toX(p.lon);
+    const y = toY(p.lat);
+    ctx.save();
+    ctx.fillStyle = '#ff8a00';
+    ctx.shadowColor = '#ff8a00';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const sx = toX(pts[0].lon);
+  const sy = toY(pts[0].lat);
+  ctx.save();
+  ctx.fillStyle = '#c6ff00';
+  ctx.shadowColor = '#c6ff00';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const mp = state.maxPos;
+  if (mp && Number.isFinite(mp.lat) && Number.isFinite(mp.lon)) {
+    const mx = toX(mp.lon);
+    const my = toY(mp.lat);
+    ctx.save();
+    ctx.strokeStyle = '#ff2bd6';
+    ctx.fillStyle = '#ff2bd6';
+    ctx.shadowColor = '#ff2bd6';
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(mx, my, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#ff7be4';
+    ctx.font = '700 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const lx = Math.min(Math.max(mx + 11, 4), w - 38);
+    const ly = Math.min(Math.max(my - 8, 10), h - 10);
+    ctx.fillText('MÁX', lx, ly);
+  }
+
+  const last = pts[pts.length - 1];
+  const nx = toX(last.lon);
+  const ny = toY(last.lat);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0,245,255,.45)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(nx, ny, 8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#00f5ff';
+  ctx.shadowColor = '#00f5ff';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(nx, ny, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- Painel de dados ---------- */
+
+function updateDataPanel() {
+  if (!el.dataPanel || el.dataPanel.classList.contains('hidden')) return;
+  const trip = state.activeTrip;
+  const elapsed = trip ? tripElapsed(trip) : 0;
+  const dist = trip ? (trip.distanceM || 0) : 0;
+  const moving = trip ? (trip.movingMs || 0) : 0;
+  el.statTimeVal.textContent = fmtDuration(elapsed);
+  if (dist >= 1000) {
+    el.statDistVal.textContent = fmt2(dist / 1000);
+    el.statDistUnit.textContent = 'km';
+  } else {
+    el.statDistVal.textContent = String(Math.round(dist));
+    el.statDistUnit.textContent = 'm';
+  }
+  const avg = elapsed > 1000 ? (dist / (elapsed / 1000)) * 3.6 : 0;
+  const avgMove = moving > 1000 ? (dist / (moving / 1000)) * 3.6 : 0;
+  el.statAvgVal.textContent = fmt1(avg);
+  el.statAvgMoveVal.textContent = fmt1(avgMove);
+  const maxV = trip ? Math.max(trip.maxSpeedKmh || 0, state.maxSpeed || 0) : (state.maxSpeed || 0);
+  el.statMaxVal.textContent = fmt1(maxV);
+  el.statMovingVal.textContent = fmtDuration(moving);
+  el.statAltVal.textContent = state.speed.currentAlt == null ? '—' : String(Math.round(state.speed.currentAlt));
+  el.statAccVal.textContent = state.speed.currentAcc == null ? '—' : String(Math.round(state.speed.currentAcc));
+  const a = state.altitude;
+  el.elevUp.textContent = `+${Math.round(a.up)} m`;
+  el.elevDown.textContent = `−${Math.round(a.down)} m`;
+  el.elevMax.textContent = a.max == null ? '—' : `${Math.round(a.max)} m`;
+  el.elevMin.textContent = a.min == null ? '—' : `${Math.round(a.min)} m`;
+  el.routePoints.textContent = `${state.activePoints.length} pts`;
+}
+
+function applyDataPanelOpen(open, persist = true) {
+  const on = !!open;
+  el.dataPanel.classList.toggle('hidden', !on);
+  el.dataPanelBtn.setAttribute('aria-pressed', String(on));
+  if (on) {
+    updateDataPanel();
+    drawSpark();
+    drawRoute();
+    updateRecordUI();
+  }
+  if (persist) {
+    state.settings.dataPanelOpen = on;
+    persistSettingsSoon();
+  }
+}
+
+/* ---------- Meta diária ---------- */
+
+function startOfLocalDay(ms = Date.now()) {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+function dayKey(ms = Date.now()) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+async function computeKmTodayBase() {
+  const dayStart = startOfLocalDay();
+  state.kmTodayDay = dayKey();
+  try {
+    const trips = await getAllTrips();
+    let m = 0;
+    for (const t of trips) {
+      if ((t.startedAt || 0) >= dayStart && t.id !== state.activeTrip?.id) m += t.distanceM || 0;
+    }
+    state.kmTodayBase = m;
+  } catch {
+    state.kmTodayBase = 0;
+  }
+  renderGoalRail();
+}
+
+function kmToday() {
+  const trip = state.activeTrip;
+  const active = trip && (trip.startedAt || 0) >= startOfLocalDay() ? (trip.distanceM || 0) : 0;
+  return (state.kmTodayBase || 0) + active;
+}
+
+function renderGoalRail() {
+  if (!el.goalRail) return;
+  const goalKm = Number(state.settings.dailyGoalKm) || 0;
+  if (goalKm <= 0) {
+    el.goalRail.classList.add('hidden');
+    return;
+  }
+  el.goalRail.classList.remove('hidden');
+  const km = kmToday();
+  const pct = clamp((km / 1000 / goalKm) * 100, 0, 100);
+  el.goalFill.style.height = `${pct.toFixed(1)}%`;
+  el.goalValue.textContent = `${Math.round(pct)}%`;
+  el.goalKm.textContent = `${fmt1(km / 1000)}/${goalKm} km`;
+  el.goalRail.setAttribute('aria-label', `Meta diária: ${Math.round(pct)}% de ${goalKm} km`);
+  el.goalRail.title = `Meta diária: ${fmt1(km / 1000)} de ${goalKm} km (${Math.round(pct)}%)`;
+}
+
+/* ---------- Câmera e transmissão ---------- */
+
+function stopCamera() {
+  if (state.camStream) {
+    for (const track of state.camStream.getTracks()) track.stop();
+  }
+  state.camStream = null;
+  if (el.camVideo) el.camVideo.srcObject = null;
+  if (el.camToggleBtn) el.camToggleBtn.textContent = 'LIGAR CÂMERA';
+  if (el.camStatus) el.camStatus.textContent = 'Câmera desligada';
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    el.camStatus.textContent = 'Câmera indisponível neste navegador.';
+    showToast('Este navegador não oferece acesso à câmera');
+    return;
+  }
+  if (!window.isSecureContext) {
+    el.camStatus.textContent = 'A câmera exige HTTPS (ou localhost).';
+    showToast('Abra o VELOFF em HTTPS para usar a câmera', 3600);
+    return;
+  }
+  stopCamera();
+  try {
+    state.camStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: state.camFacing, width: { ideal: 1280 }, height: { ideal: 1280 } },
+      audio: false,
+    });
+    el.camVideo.srcObject = state.camStream;
+    el.camVideo.play().catch(() => {});
+    el.camStatus.textContent = `Câmera ligada (${state.camFacing === 'user' ? 'frente' : 'traseira'})`;
+    el.camToggleBtn.textContent = 'DESLIGAR CÂMERA';
+  } catch (err) {
+    state.camStream = null;
+    el.camStatus.textContent = err?.name === 'NotAllowedError'
+      ? 'Permissão de câmera negada.'
+      : err?.name === 'NotFoundError'
+        ? 'Nenhuma câmera encontrada.'
+        : `Falha ao abrir a câmera${err?.message ? `: ${err.message}` : ''}.`;
+    el.camToggleBtn.textContent = 'LIGAR CÂMERA';
+  }
+}
+
+function openCamWindow() {
+  el.camWindow.classList.remove('hidden');
+  startCamera();
+}
+
+function closeCamWindow() {
+  stopCamera();
+  el.camWindow.classList.add('hidden');
+  el.camServices.classList.add('hidden');
 }
 
 /* ---------- Sheets ---------- */
@@ -1289,6 +1997,10 @@ function onPosition(pos) {
   state.speed.currentAcc = acc;
   if (fix.heading != null) state.speed.heading = fix.heading;
 
+  updateCompass();
+  state.history.push({ t, kmh });
+  pruneHistory(t);
+
   renderSpeed(kmh);
   const { wasOver, isOver } = updateSpeedAppearance(kmh);
   if (isOver && !wasOver) handleOverspeed(state.activeTrip, kmh);
@@ -1310,6 +2022,8 @@ function onPosition(pos) {
     if (accepted) {
       const margin = acc <= 25 ? 0.2 : acc <= 45 ? 2 : 5;
       if (kmh >= 3 && kmh > (trip.maxSpeedKmh || 0) + margin) trip.maxSpeedKmh = kmh;
+      updateAltitude(fix);
+      if (kmh >= 3 && kmh > state.maxSpeed + margin) registerMax(kmh, fix);
       if (trip.startLat == null || trip.startLon == null) {
         trip.startLat = fix.lat;
         trip.startLon = fix.lon;
@@ -1327,6 +2041,13 @@ function onPosition(pos) {
     renderTripHUD();
     if (activeSheetId === 'tripSheet') refreshTripSheetLive();
   }
+
+  if (!el.dataPanel.classList.contains('hidden')) {
+    updateDataPanel();
+    drawSpark();
+    drawRoute();
+  }
+  if (trip) renderGoalRail();
 
   state.speed.lastFix = fix;
 }
@@ -1597,6 +2318,7 @@ async function finishTrip() {
   closeSheets();
   announce(`Trajeto finalizado: ${fmtDistance(trip.distanceM || 0)} em ${fmtDuration(elapsed)}.`, { kind: 'finish' });
   vibrate([30, 80, 30]);
+  computeKmTodayBase().catch(() => {});
   renderSummary();
   requestSync(false);
 }
@@ -1652,8 +2374,21 @@ function readReminderEditor() {
   return collectReminderEditor().filter((it) => it.label);
 }
 
+function closeConfigPanel() {
+  el.configPanel.classList.add('hidden');
+  el.settingsBtn.setAttribute('aria-expanded', 'false');
+}
+
 function openSettingsSheet() {
+  closeSheets();
   const s = state.settings;
+  el.profileNameInput.value = s.profileName || '';
+  el.dailyGoalInput.value = String(s.dailyGoalKm);
+  el.dataPanelOpenCheck.checked = s.dataPanelOpen;
+  el.gaugeMaxInput.value = String(s.gaugeMax);
+  el.band1Input.value = String(s.colorBands.green);
+  el.band2Input.value = String(s.colorBands.orange);
+  el.band3Input.value = String(s.colorBands.magenta);
   el.soundCheck.checked = s.sound;
   el.voiceCheck.checked = s.voice;
   el.volumeRange.value = String(Math.round(s.volume * 100));
@@ -1675,7 +2410,13 @@ function openSettingsSheet() {
     const quota = est.quota ? (est.quota / 1024 / 1024).toFixed(0) : '—';
     el.storageInfo.textContent = `Armazenamento do aparelho: ${used} MB usados de ~${quota} MB disponíveis.`;
   }).catch(() => { el.storageInfo.textContent = ''; });
-  openSheet('settingsSheet');
+  el.configPanel.classList.remove('hidden');
+  el.settingsBtn.setAttribute('aria-expanded', 'true');
+}
+
+function toggleConfigPanel() {
+  if (el.configPanel.classList.contains('hidden')) openSettingsSheet();
+  else closeConfigPanel();
 }
 
 async function saveSettings() {
@@ -1685,6 +2426,15 @@ async function saveSettings() {
   const reminders = readReminderEditor();
   const next = {
     ...state.settings,
+    profileName: el.profileNameInput.value.trim(),
+    dailyGoalKm: clamp(Number(el.dailyGoalInput.value) || 0, 0, 1000),
+    dataPanelOpen: el.dataPanelOpenCheck.checked,
+    gaugeMax: clamp(Number(el.gaugeMaxInput.value) || 200, 120, 400),
+    colorBands: {
+      green: Number(el.band1Input.value),
+      orange: Number(el.band2Input.value),
+      magenta: Number(el.band3Input.value),
+    },
     sound: el.soundCheck.checked,
     voice: el.voiceCheck.checked,
     volume,
@@ -1696,18 +2446,21 @@ async function saveSettings() {
     liveDefault: el.liveDefaultCheck.checked,
   };
   state.settings = normalizeSettings(next);
-  try {
-    await setMeta('settings', state.settings);
-  } catch {
+  if (!saveSettingsLocal(state.settings)) {
     el.settingsError.textContent = 'Não foi possível salvar os ajustes neste aparelho.';
     el.settingsError.classList.remove('hidden');
     return;
   }
   applyVisibility(state.settings.visibility, false);
+  buildTicks();
+  renderSpeed(state.speed.smoothed);
   updateSpeedAppearance(state.speed.smoothed);
+  updatePeakMarker();
+  applyDataPanelOpen(state.settings.dataPanelOpen, false);
+  renderGoalRail();
   renderStartPreview();
-  closeSheets();
-  showToast('Ajustes salvos');
+  closeConfigPanel();
+  showToast('Configuração salva');
 }
 
 function bindSettingsEditor() {
@@ -2191,7 +2944,45 @@ function bindEvents() {
   });
   el.settingsBtn.addEventListener('click', () => {
     audio.unlock();
-    openSettingsSheet();
+    toggleConfigPanel();
+  });
+  el.configCloseBtn.addEventListener('click', closeConfigPanel);
+  document.addEventListener('click', (e) => {
+    if (el.configPanel.classList.contains('hidden')) return;
+    if (el.configPanel.contains(e.target) || el.settingsBtn.contains(e.target)) return;
+    closeConfigPanel();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.configPanel.classList.contains('hidden')) closeConfigPanel();
+  });
+  el.dataPanelBtn.addEventListener('click', () => {
+    applyDataPanelOpen(el.dataPanel.classList.contains('hidden'));
+  });
+  el.camBtn.addEventListener('click', () => {
+    if (el.camWindow.classList.contains('hidden')) openCamWindow();
+    else closeCamWindow();
+  });
+  el.camToggleBtn.addEventListener('click', () => {
+    if (state.camStream) stopCamera();
+    else startCamera();
+  });
+  el.camFlipBtn.addEventListener('click', () => {
+    state.camFacing = state.camFacing === 'environment' ? 'user' : 'environment';
+    if (state.camStream) startCamera();
+  });
+  el.camCloseBtn.addEventListener('click', closeCamWindow);
+  el.camLiveBtn.addEventListener('click', () => {
+    el.camServices.classList.toggle('hidden');
+  });
+  el.copyRecordBtn.addEventListener('click', async () => {
+    const p = state.maxPos;
+    if (!p) return;
+    try {
+      await navigator.clipboard.writeText(`${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`);
+      showToast('Coordenadas copiadas');
+    } catch {
+      showToast('Não foi possível copiar as coordenadas');
+    }
   });
   el.fullscreenBtn.addEventListener('click', toggleFullscreen);
   el.overlay.addEventListener('click', closeSheets);
@@ -2407,12 +3198,27 @@ async function tick() {
     }
     if (activeSheetId === 'tripSheet' && !document.hidden) refreshTripSheetLive();
   }
+  if (dayKey() !== state.kmTodayDay) {
+    state.kmTodayDay = dayKey();
+    computeKmTodayBase().catch(() => {});
+  }
+  if (trip) renderGoalRail();
+  if (!el.dataPanel.classList.contains('hidden')) updateDataPanel();
   if (Date.now() - state.lastSyncStatusUpdate >= 4000) updateSyncStatus();
 }
 
 async function init() {
   try {
-    const storedSettings = await getMeta('settings');
+    let storedSettings = loadSettingsLocal();
+    if (!storedSettings) {
+      try {
+        const legacy = await getMeta('settings');
+        if (legacy) {
+          storedSettings = legacy;
+          saveSettingsLocal(legacy);
+        }
+      } catch { /* ignore */ }
+    }
     state.settings = normalizeSettings(storedSettings);
   } catch {
     state.settings = normalizeSettings(null);
@@ -2421,8 +3227,15 @@ async function init() {
   bindVisibilityRail();
   bindEvents();
   updateNet();
+  buildTicks();
   renderSpeed(0);
   updateSpeedAppearance(0);
+  updateCompass();
+  updatePeakMarker();
+  updateRecordUI();
+  applyDataPanelOpen(state.settings.dataPanelOpen, false);
+  renderGoalRail();
+  computeKmTodayBase().catch(() => {});
 
   const restored = await restoreActiveTrip().catch(() => false);
   updateModeUI();

@@ -28,11 +28,105 @@
   <div class="top-actions">
     <span id="netPill" class="pill pill-off">OFFLINE</span>
     <button id="installBtn" class="icon-btn hidden" type="button" title="Instalar aplicativo" aria-label="Instalar aplicativo">⤓</button>
+    <button id="dataPanelBtn" class="icon-btn" type="button" title="Mostrar/esconder dados" aria-label="Alternar painel de dados" aria-pressed="false">▤</button>
+    <button id="camBtn" class="icon-btn" type="button" title="Prévia da câmera" aria-label="Prévia da câmera">📷</button>
     <button id="historyBtn" class="menu-btn" type="button" title="Trajetos registrados">Trajetos</button>
-    <button id="settingsBtn" class="menu-btn" type="button" title="Ajustes">Ajustes</button>
+    <button id="settingsBtn" class="icon-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false">⚙</button>
     <button id="fullscreenBtn" class="icon-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia">⛶</button>
   </div>
 </header>
+
+<section id="configPanel" class="config-panel hidden" role="dialog" aria-labelledby="configTitle">
+  <div class="config-inner">
+    <div class="config-head">
+      <div>
+        <div class="sheet-kicker">CONFIGURAÇÃO</div>
+        <h2 id="configTitle">Ajustes do usuário</h2>
+      </div>
+      <button id="configCloseBtn" class="icon-btn" type="button" aria-label="Fechar configuração">✕</button>
+    </div>
+    <div class="config-body">
+
+    <div class="settings-group">
+      <div class="settings-title">Perfil</div>
+      <label class="field compact">
+        <span>Nome (base para o login futuro)</span>
+        <input id="profileNameInput" type="text" maxlength="60" autocomplete="name" placeholder="Seu nome">
+      </label>
+      <div class="field-hint">Salvo apenas neste aparelho (localStorage). O acesso com login será criado depois dos testes em campo.</div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Geral</div>
+      <label class="field compact">
+        <span>Meta diária (km; 0 desliga)</span>
+        <input id="dailyGoalInput" type="number" min="0" max="1000" step="5" inputmode="numeric">
+      </label>
+      <label class="check-row"><input id="dataPanelOpenCheck" type="checkbox"><span>Abrir o painel de dados ao iniciar</span></label>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Voz e alertas</div>
+      <label class="check-row"><input id="soundCheck" type="checkbox"><span>Sons de alerta (bipes)</span></label>
+      <label class="check-row"><input id="voiceCheck" type="checkbox"><span>Voz falada em português</span></label>
+      <label class="field compact">
+        <span>Volume <b id="volumeValue">80%</b></span>
+        <input id="volumeRange" type="range" min="0" max="100" step="5" value="80">
+      </label>
+      <button id="testVoiceBtn" class="mini-btn" type="button">Testar voz e bipe</button>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Velocidade</div>
+      <label class="field compact">
+        <span>Alerta de excesso a partir de (km/h; 0 desliga)</span>
+        <input id="overspeedInput" type="number" min="0" max="400" step="5" inputmode="numeric">
+      </label>
+      <label class="check-row"><input id="overspeedAlertCheck" type="checkbox"><span>Bipe e fala ao exceder o limite</span></label>
+      <label class="check-row"><input id="alwaysRedCheck" type="checkbox"><span>Velocímetro sempre vermelho</span></label>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Avançado</div>
+      <label class="field compact">
+        <span>Velocidade máxima do mostrador (km/h)</span>
+        <input id="gaugeMaxInput" type="number" min="120" max="400" step="10" inputmode="numeric">
+      </label>
+      <label class="field compact">
+        <span>Faixa de cor — verde até (km/h)</span>
+        <input id="band1Input" type="number" min="20" max="300" step="5" inputmode="numeric">
+      </label>
+      <label class="field compact">
+        <span>Faixa de cor — laranja até (km/h)</span>
+        <input id="band2Input" type="number" min="40" max="350" step="5" inputmode="numeric">
+      </label>
+      <label class="field compact">
+        <span>Faixa de cor — magenta a partir de (km/h)</span>
+        <input id="band3Input" type="number" min="60" max="400" step="5" inputmode="numeric">
+      </label>
+      <div class="field-hint">Abaixo do primeiro valor o mostrador fica ciano. Entre os valores: verde e laranja.</div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Checklist falado ao iniciar</div>
+      <div id="checklistEditor" class="editor-list"></div>
+      <button id="addChecklistBtn" class="mini-btn" type="button">+ Adicionar item</button>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Lembretes durante o trajeto</div>
+      <div id="reminderEditor" class="editor-list"></div>
+      <button id="addReminderBtn" class="mini-btn" type="button">+ Adicionar lembrete</button>
+    </div>
+
+    <label class="check-row"><input id="liveDefaultCheck" type="checkbox"><span>Marcar link ao vivo por padrão</span></label>
+    <div id="storageInfo" class="field-hint"></div>
+    <div id="settingsError" class="form-error hidden"></div>
+
+    <button id="saveSettingsBtn" class="btn btn-primary btn-wide" type="button">SALVAR CONFIGURAÇÃO</button>
+    </div>
+  </div>
+</section>
 
 <main class="hud" id="hud">
   <section class="speed-stage" id="speedStage" aria-label="Velocímetro">
@@ -40,11 +134,60 @@
       <div id="gpsPill" class="pill pill-idle"><span class="dot"></span><span id="gpsPillText">Buscando GPS…</span></div>
       <div id="cityPill" class="pill pill-city hidden">—</div>
       <button id="syncPill" class="pill pill-sync hidden" type="button" title="Estado da sincronização">—</button>
+      <div class="compass-box">
+        <svg class="compass" viewBox="0 0 80 80" aria-hidden="true">
+          <circle cx="40" cy="40" r="34" class="c-ring"/>
+          <circle cx="40" cy="40" r="27" class="c-ring-inner"/>
+          <g class="c-labels">
+            <text x="40" y="16" class="c-n">N</text>
+            <text x="68" y="44" class="c-l">L</text>
+            <text x="40" y="72" class="c-s">S</text>
+            <text x="12" y="44" class="c-o">O</text>
+          </g>
+          <g id="compassArrow" class="c-arrow">
+            <path d="M40 21 L47 48 L40 43 L33 48 Z"/>
+          </g>
+          <circle cx="40" cy="40" r="3" class="c-hub"/>
+        </svg>
+        <span id="headingText" class="heading-text">—°</span>
+      </div>
     </div>
 
     <button id="speedTap" class="speed-tap" type="button" aria-label="Velocidade atual. Toque para abrir o trajeto.">
-      <span id="speedValue" class="speed-value">0</span>
-      <span class="speed-unit">km/h</span>
+      <span class="gauge-wrap" id="gaugeWrap">
+        <svg id="gauge" class="gauge" viewBox="0 0 320 320" role="img" aria-label="Velocidade atual">
+          <defs>
+            <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#00f5ff"/>
+              <stop offset="35%" stop-color="#5b8cff"/>
+              <stop offset="65%" stop-color="#b44bff"/>
+              <stop offset="85%" stop-color="#ff2bd6"/>
+              <stop offset="100%" stop-color="#ff8a00"/>
+            </linearGradient>
+            <radialGradient id="gaugeGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#1a1f5c" stop-opacity=".55"/>
+              <stop offset="70%" stop-color="#0a0c24" stop-opacity=".2"/>
+              <stop offset="100%" stop-color="#050510" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <circle cx="160" cy="160" r="128" fill="url(#gaugeGlow)"/>
+          <g id="gaugeTicks"></g>
+          <circle class="gauge-track" cx="160" cy="160" r="112" pathLength="100" transform="rotate(135 160 160)"/>
+          <circle id="gaugeProgress" class="gauge-progress" cx="160" cy="160" r="112" pathLength="100" transform="rotate(135 160 160)"/>
+          <g id="peakMarker" class="gauge-peak is-hidden" transform="translate(160 160)">
+            <circle r="10" class="peak-halo"/>
+            <circle r="5.5" class="peak-dot"/>
+          </g>
+          <circle id="gaugeTip" class="gauge-tip" cx="160" cy="160" r="5.5"/>
+        </svg>
+
+        <span class="gauge-center">
+          <span id="speedValue" class="speed-value">0</span>
+          <span class="speed-unit">km/h</span>
+          <span class="speed-sub"><span id="speedMs">0,0</span> m/s</span>
+          <span class="peak-chip">MÁX <span id="peakBadge">0</span> km/h</span>
+        </span>
+      </span>
     </button>
 
     <div id="tripStrip" class="trip-strip hidden">
@@ -67,7 +210,103 @@
     <div id="hudHint" class="hud-hint">Toque na velocidade para iniciar um trajeto</div>
     <div id="audioBanner" class="audio-banner hidden" role="status" aria-live="polite"></div>
   </section>
+
+  <section id="dataPanel" class="data-panel hidden" aria-label="Dados do trajeto">
+    <div class="stats-grid">
+      <div class="stat">
+        <div class="stat-label">Tempo total</div>
+        <div class="stat-value"><span id="statTimeVal">00:00:00</span></div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Distância</div>
+        <div class="stat-value"><span id="statDistVal">0</span> <span id="statDistUnit" class="stat-unit">m</span></div>
+      </div>
+      <div class="stat stat-lime">
+        <div class="stat-label">Velocidade média</div>
+        <div class="stat-value"><span id="statAvgVal">0,0</span> <span class="stat-unit">km/h</span></div>
+      </div>
+      <div class="stat stat-lime">
+        <div class="stat-label">Média em movimento</div>
+        <div class="stat-value"><span id="statAvgMoveVal">0,0</span> <span class="stat-unit">km/h</span></div>
+      </div>
+      <div class="stat stat-magenta">
+        <div class="stat-label">Velocidade máxima</div>
+        <div class="stat-value"><span id="statMaxVal">0,0</span> <span class="stat-unit">km/h</span></div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Tempo em movimento</div>
+        <div class="stat-value"><span id="statMovingVal">00:00:00</span></div>
+      </div>
+      <div class="stat stat-cyan">
+        <div class="stat-label">Altitude atual</div>
+        <div class="stat-value"><span id="statAltVal">—</span> <span class="stat-unit">m</span></div>
+      </div>
+      <div class="stat stat-cyan">
+        <div class="stat-label">Precisão GPS</div>
+        <div class="stat-value">±<span id="statAccVal">—</span> <span class="stat-unit">m</span></div>
+      </div>
+    </div>
+
+    <div class="card telemetry-card">
+      <div class="card-title"><span>TELEMETRIA</span><span class="dim">últimos 60 s</span></div>
+      <canvas id="spark" class="spark"></canvas>
+      <div class="elev-line">
+        <span>SUBIDA <b class="lime" id="elevUp">+0 m</b></span>
+        <span>DESCIDA <b class="orange" id="elevDown">−0 m</b></span>
+        <span>ALT. MÁX <b id="elevMax">—</b></span>
+        <span>ALT. MÍN <b id="elevMin">—</b></span>
+      </div>
+    </div>
+
+    <div class="card record-card" id="recordCard">
+      <div class="card-title"><span>RECORDE DE VELOCIDADE</span><span id="recordSpeed" class="accent-magenta">— km/h</span></div>
+      <div id="recordInfo" class="record-info">Ainda sem recorde registrado.</div>
+      <div class="record-actions">
+        <button id="copyRecordBtn" class="mini-btn" type="button">⧉ Copiar coordenadas</button>
+        <a id="mapRecordLink" class="mini-btn" target="_blank" rel="noopener">◎ Abrir no mapa</a>
+      </div>
+    </div>
+
+    <div class="card route-card">
+      <div class="card-title"><span>TRAJETO</span><span id="routePoints" class="dim">0 pts</span></div>
+      <canvas id="route" class="route-canvas"></canvas>
+      <div class="route-legend">
+        <span><i class="lg lg-start"></i>início</span>
+        <span><i class="lg lg-now"></i>agora</span>
+        <span><i class="lg lg-max"></i>recorde</span>
+      </div>
+    </div>
+  </section>
 </main>
+
+<div id="goalRail" class="goal-rail" role="img" aria-label="Meta diária">
+  <span class="goal-icon" aria-hidden="true">🎯</span>
+  <div class="goal-track"><div class="goal-fill" id="goalFill"></div></div>
+  <span class="goal-value" id="goalValue">0%</span>
+  <span class="goal-km" id="goalKm">0 km</span>
+</div>
+
+<div id="camWindow" class="cam-window hidden" role="dialog" aria-label="Prévia da câmera">
+  <div class="cam-head">
+    <span>PRÉVIA AO VIVO</span>
+    <div class="cam-head-actions">
+      <button id="camFlipBtn" class="icon-btn cam-mini" type="button" title="Alternar frente/traqueira" aria-label="Alternar câmera">⟲</button>
+      <button id="camCloseBtn" class="icon-btn cam-mini" type="button" title="Fechar câmera" aria-label="Fechar câmera">✕</button>
+    </div>
+  </div>
+  <video id="camVideo" class="cam-video" autoplay playsinline muted></video>
+  <div id="camStatus" class="cam-status">Câmera desligada</div>
+  <div class="cam-actions-row">
+    <button id="camToggleBtn" class="mini-btn" type="button">LIGAR CÂMERA</button>
+    <button id="camLiveBtn" class="mini-btn cam-live-btn" type="button">TRANSMITIR ▶</button>
+  </div>
+  <div id="camServices" class="cam-services hidden">
+    <div class="cam-services-title">Serviços grátis (câmera direto do navegador)</div>
+    <a class="cam-service-link" href="https://openvibe.live/" target="_blank" rel="noopener">OpenVibe.Live — grátis, grava VOD e envia para YouTube/Twitch</a>
+    <a class="cam-service-link" href="https://app.meshcast.io/studio" target="_blank" rel="noopener">Meshcast Studio — grátis, estúdio no navegador com gravação</a>
+    <div class="field-hint">Para ir ao YouTube: crie a transmissão no YouTube Studio, copie a chave e cole no serviço escolhido. O link ao vivo de dados do VELOFF continua funcionando.</div>
+  </div>
+</div>
 
 <div id="visibilityRail" class="visibility-rail" role="slider" tabindex="0" aria-label="Visibilidade do velocímetro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-orientation="vertical">
   <span class="vis-icon" aria-hidden="true">☀</span>
@@ -160,57 +399,6 @@
   </div>
 </section>
 
-<section id="settingsSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settingsSheetTitle">
-  <div class="sheet-grab" aria-hidden="true"></div>
-  <div class="sheet-head">
-    <div>
-      <div class="sheet-kicker">PREFERÊNCIAS</div>
-      <h2 id="settingsSheetTitle">Ajustes</h2>
-    </div>
-    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
-  </div>
-  <div class="sheet-body">
-    <div class="settings-group">
-      <div class="settings-title">Voz e alertas</div>
-      <label class="check-row"><input id="soundCheck" type="checkbox"><span>Sons de alerta (bipes)</span></label>
-      <label class="check-row"><input id="voiceCheck" type="checkbox"><span>Voz falada em português</span></label>
-      <label class="field compact">
-        <span>Volume <b id="volumeValue">80%</b></span>
-        <input id="volumeRange" type="range" min="0" max="100" step="5" value="80">
-      </label>
-      <button id="testVoiceBtn" class="mini-btn" type="button">Testar voz e bipe</button>
-    </div>
-
-    <div class="settings-group">
-      <div class="settings-title">Velocidade</div>
-      <label class="field compact">
-        <span>Alerta de excesso a partir de (km/h; 0 desliga)</span>
-        <input id="overspeedInput" type="number" min="0" max="400" step="5" inputmode="numeric">
-      </label>
-      <label class="check-row"><input id="overspeedAlertCheck" type="checkbox"><span>Bipe e fala ao exceder o limite</span></label>
-      <label class="check-row"><input id="alwaysRedCheck" type="checkbox"><span>Velocímetro sempre vermelho</span></label>
-    </div>
-
-    <div class="settings-group">
-      <div class="settings-title">Checklist falado ao iniciar</div>
-      <div id="checklistEditor" class="editor-list"></div>
-      <button id="addChecklistBtn" class="mini-btn" type="button">+ Adicionar item</button>
-    </div>
-
-    <div class="settings-group">
-      <div class="settings-title">Lembretes durante o trajeto</div>
-      <div id="reminderEditor" class="editor-list"></div>
-      <button id="addReminderBtn" class="mini-btn" type="button">+ Adicionar lembrete</button>
-    </div>
-
-    <label class="check-row"><input id="liveDefaultCheck" type="checkbox"><span>Marcar link ao vivo por padrão</span></label>
-    <div id="storageInfo" class="field-hint"></div>
-    <div id="settingsError" class="form-error hidden"></div>
-  </div>
-  <div class="sheet-actions">
-    <button id="saveSettingsBtn" class="btn btn-primary btn-wide" type="button">SALVAR AJUSTES</button>
-  </div>
-</section>
 
 <section id="summarySheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
   <div class="sheet-grab" aria-hidden="true"></div>
