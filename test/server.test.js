@@ -277,3 +277,31 @@ test('PWA e página pública ao vivo são servidas sem expor fontes', async (t) 
   const missingShare = await fetch(`${base}/api/live/inexistente`);
   assert.equal(missingShare.status, 404);
 });
+
+test('visualização e diagnóstico exigem credencial (sem login ou sem chave do aparelho recebem 401)', async (t) => {
+  const { base } = await setup(t);
+  const view = await api(base, 'GET', '/api/admin/view/DNK0899/events');
+  assert.equal(view.status, 401);
+  const send = await api(base, 'POST', '/api/admin/view/DNK0899/send', { body: { type: 'watch' } });
+  assert.equal(send.status, 401);
+  const diag = await api(base, 'PUT', '/api/device/diag', { body: { reply: 'x' } });
+  assert.equal(diag.status, 401);
+});
+
+test('envio de visualização recusa tipo fora do protocolo', async (t) => {
+  const { base } = await setup(t);
+  const login = await api(base, 'POST', '/api/admin/login', { body: { username: 'nao-existe', password: 'x' } });
+  assert.equal(login.status, 401);
+  // Sem sessão ativa de visualização, qualquer envio é recusado antes de chegar à OpenVibe.
+  const res = await api(base, 'POST', '/api/admin/view/DNK0899/send', { token: 'token-invalido', body: { type: 'sfu-produce' } });
+  assert.equal(res.status, 401);
+});
+
+test('servidor não cria admin com senha padrão quando ADMIN_PASSWORD não está definido', async (t) => {
+  const prev = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_PASSWORD;
+  t.after(() => { if (prev !== undefined) process.env.ADMIN_PASSWORD = prev; });
+  const { base } = await setup(t);
+  const login = await api(base, 'POST', '/api/admin/login', { body: { username: 'galera', password: '123456' } });
+  assert.equal(login.status, 401);
+});

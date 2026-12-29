@@ -291,23 +291,12 @@ async function openvibeManagedStreams(token) {
   return res.json();
 }
 
-// Percorre a resposta da OpenVibe: devolve o primeiro endereço HTTPS que parece player/embed e os nomes dos campos (sem valores secretos).
-function findEmbedUrl(obj) {
-  const fields = [];
-  let url = null;
-  const walk = (value, path) => {
-    if (value && typeof value === 'object') {
-      for (const [k, v] of Object.entries(value)) walk(v, path ? `${path}.${k}` : k);
-      return;
-    }
-    if (/key|token|secret|password|whip/i.test(path)) return;
-    fields.push(path);
-    if (!url && typeof value === 'string' && /^https:\/\/[^\s]+$/.test(value) && /embed|watch|player|viewer|preview|play/i.test(value)) {
-      url = value;
-    }
-  };
-  walk(obj, '');
-  return { url, fields };
+// Canal da viatura: o primeiro da conta. O aparelho publica nele e o painel assiste nele (mesma regra nos dois).
+async function openvibeSlot(token) {
+  const data = await openvibeManagedStreams(token);
+  const slot = (data.managed_streams || [])[0];
+  if (!slot) throw httpError(404, 'A conta OpenVibe não tem canal');
+  return slot;
 }
 
 // --- Visualização WebRTC (proxy de sinalização) ---
@@ -320,9 +309,7 @@ async function openViewerStream(db, adminHash, plate, req, res) {
   const token = db.getVehicleToken(plate);
   if (!token) throw httpError(404, 'Veículo sem chave OpenVibe cadastrada');
   // Mesmo canal que o aparelho publica: o primeiro da conta (managed_streams[0]), como no envio.
-  const data = await openvibeManagedStreams(token);
-  const slot = (data.managed_streams || [])[0];
-  if (!slot) throw httpError(404, 'A conta OpenVibe não tem canal');
+  const slot = await openvibeSlot(token);
   // A sessão ao vivo deste canal (id da transmissão, usado no WebSocket de viewer).
   const live = await openvibePublicLive(null, slot.id);
   if (!live) throw httpError(409, 'A transmissão não está ao vivo agora');
@@ -402,12 +389,11 @@ export async function createApp(options = {}) {
   const dbPath = options.dbPath || process.env.DB_PATH || path.join(rootDir, 'data', 'veloff.sqlite');
   const db = openDb(dbPath);
 
-  // Primeiro administrador: criado só quando não existe nenhum.
-  // Padrão provisório: galera / 123456 (trocar depois). ADMIN_USER / ADMIN_PASSWORD sobrescrevem.
-  if (db.countAdmins() === 0) {
+  // Primeiro administrador: criado só quando não existe nenhum e há ADMIN_PASSWORD no ambiente.
+  // Sem senha no ambiente não cria admin com senha padrão (a tela de login é pública).
+  if (db.countAdmins() === 0 && process.env.ADMIN_PASSWORD) {
     const user = (process.env.ADMIN_USER || 'galera').trim().toLowerCase();
-    const pass = process.env.ADMIN_PASSWORD || '123456';
-    db.createAdmin(crypto.randomUUID(), user, hashPassword(pass));
+    db.createAdmin(crypto.randomUUID(), user, hashPassword(process.env.ADMIN_PASSWORD));
     console.log(`Administrador criado: ${user}`);
   }
   const geo = options.geo || createGeo(options.geoOptions);
@@ -568,10 +554,7 @@ export async function createApp(options = {}) {
       if (!plate) throw httpError(400, 'Placa inválida');
       const token = db.getVehicleToken(plate);
       if (!token) throw httpError(404, 'Veículo sem chave OpenVibe cadastrada');
-      const data = await openvibeManagedStreams(token);
-      const stream = (data.managed_streams || [])[0];
-      if (!stream) throw httpError(404, 'A conta OpenVibe não tem canal');
-      const found = findEmbedUrl(stream);
+      const stream = await openvibeSlot(token);
       // Ao vivo: a leitura pública do stream traz o canal (@usuario). Salva na placa para as próximas vezes.
       let channel = null;
       let preview = null;
@@ -589,8 +572,6 @@ export async function createApp(options = {}) {
         // Player: página pública do canal da OpenVibe (só quando está ao vivo).
         embedUrl: live && (channel || saved) ? `https://openvibe.live/@${encodeURIComponent(channel || saved)}` : null,
         preview,
-        found: found.url,
-        fields: found.fields,
       });
     }
 

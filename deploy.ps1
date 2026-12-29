@@ -103,6 +103,10 @@ try {
   & ssh.exe -o BatchMode=yes -p $port $target "tar -xzf '$remoteArchive' -C '$remoteDir' && rm -f '$remoteArchive'"
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao extrair o pacote no servidor' }
 
+  # Reinicia o Node: sem isso o servidor segue com o código antigo.
+  & ssh.exe -o BatchMode=yes -p $port $target "systemctl restart veloff.service"
+  if ($LASTEXITCODE -ne 0) { throw 'Falha ao reiniciar o veloff.service' }
+
   Write-Host "Deploy concluido em $remoteDir"
 } finally {
   Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
