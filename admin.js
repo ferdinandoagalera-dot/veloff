@@ -236,32 +236,36 @@ async function handleViewerMsg(v, msg, video) {
       v.transport.on('connectionstatechange', (state) => {
         if (state === 'failed') retryViewer(v, 'A conexão de vídeo caiu');
       });
-      return;
-    }
-    case 'sfu-viewer-transport-connected':
-      v.connectCb?.callback();
-      v.connectCb = null;
+      // Pede as faixas ao SFU logo após criar o transporte (mensagem C→S documentada). O connect do transporte
+      // dispara quando o consumer chega; sem este pedido a conexão nunca avançava além de "Conectado".
       if (!v.producers.length) return setWatchStatus('A transmissão não tem faixas de áudio/vídeo.', 'warn');
       for (const p of v.producers) {
         await sendViewer(v, {
           type: 'sfu-viewer-consume',
-          transportId: v.transportId,
-          producerId: p.producerId ?? p.id,
+          transportId: msg.id,
+          producerId: p.id ?? p.producerId,
           rtpCapabilities: v.device.rtpCapabilities,
         });
       }
+      return setWatchStatus('Recebendo o vídeo…');
+    }
+    case 'sfu-viewer-transport-connected':
+      v.connectCb?.callback();
+      v.connectCb = null;
       return;
     case 'sfu-viewer-consumed': {
-      const consumer = await v.transport.consume({
-        id: msg.id,
-        producerId: msg.producerId,
-        kind: msg.kind,
-        rtpParameters: msg.rtpParameters,
+      // Não aguarda aqui: transport.consume() espera a conexão, cuja confirmação chega pelo mesmo loop de leitura.
+      const media = { id: msg.id, producerId: msg.producerId, kind: msg.kind, rtpParameters: msg.rtpParameters };
+      v.consumers = (v.consumers || 0) + 1;
+      v.transport.consume(media).then((consumer) => {
+        if (v.stopped) return;
+        v.stream.addTrack(consumer.track);
+        v.attempts = 0;
+        setWatchStatus('Ao vivo', 'ok');
+        video.play().catch(() => setWatchStatus('Ao vivo. Toque no vídeo para ouvir o som.', 'warn'));
+      }).catch((err) => {
+        if (!v.stopped) setWatchStatus(`Falha ao receber ${msg.kind}: ${err.message}`, 'err');
       });
-      v.stream.addTrack(consumer.track);
-      v.attempts = 0;
-      setWatchStatus('Ao vivo', 'ok');
-      video.play().catch(() => setWatchStatus('Ao vivo. Toque no vídeo para ouvir o som.', 'warn'));
       return;
     }
     default:
