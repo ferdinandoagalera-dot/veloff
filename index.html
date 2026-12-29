@@ -30,6 +30,9 @@
     </span>
   </div>
   <div class="top-status">
+    <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title="">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V16H8v1.5a1.5 1.5 0 0 1-3 0V16H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1zm2.2 0h9.6l-1.1-3.2H8.3zM7.5 13.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>
+    </span>
     <div class="compass-box">
       <svg class="compass" viewBox="0 0 80 80" aria-hidden="true">
         <circle cx="40" cy="40" r="34" class="c-ring"/>
@@ -66,10 +69,6 @@
     <div class="settings-group">
       <div class="settings-title">Perfil</div>
       <label class="field compact">
-        <span>Nome (base para o login futuro)</span>
-        <input id="profileNameInput" type="text" maxlength="60" autocomplete="name" placeholder="Seu nome">
-      </label>
-      <label class="field compact">
         <span>Placa do veículo (opcional)</span>
         <input id="plateInput" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC1D23">
       </label>
@@ -78,7 +77,6 @@
         <input id="openvibeKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="hbt_…">
       </label>
       <div id="openvibeStatus" class="field-hint"></div>
-      <div class="field-hint">Salvo apenas neste aparelho (localStorage). O acesso com login será criado depois dos testes em campo.</div>
     </div>
 
     <div class="settings-group">

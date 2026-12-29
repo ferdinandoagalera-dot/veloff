@@ -532,9 +532,10 @@ export async function createApp(options = {}) {
       const body = await readJson(req, 4096);
       const plate = body.plate ? normalizePlate(body.plate) : null;
       if (body.plate && !plate) throw httpError(400, 'Placa inválida (mínimo 3 letras ou números)');
-      const driverName = cleanText(body.driverName, 60) || null;
-      db.setDeviceVehicle(device.id, plate, driverName);
-      return sendJson(res, 200, { ok: true, plate, driverName });
+      db.setDeviceVehicle(device.id, plate, null);
+      // registered: a placa está no cadastro da frota (ícone verde no app).
+      const registered = !!plate && !!db.getVehicle(plate);
+      return sendJson(res, 200, { ok: true, plate, registered });
     }
 
     // Usuário individual cola a própria chave OpenVibe (token hbt_) nas configurações do app.

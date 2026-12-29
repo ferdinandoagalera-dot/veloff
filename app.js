@@ -94,7 +94,7 @@ const el = {
   whipStatus: $id('whipStatus'),
   configPanel: $id('configPanel'),
   configCloseBtn: $id('configCloseBtn'),
-  profileNameInput: $id('profileNameInput'),
+  carStatus: $id('carStatus'),
   plateInput: $id('plateInput'),
   openvibeKeyInput: $id('openvibeKeyInput'),
   openvibeStatus: $id('openvibeStatus'),
@@ -3093,7 +3093,6 @@ function openSettingsSheet() {
   closeSheets();
   if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
   const s = state.settings;
-  el.profileNameInput.value = s.profileName || '';
   el.plateInput.value = s.plate || '';
   el.dailyGoalInput.value = String(s.dailyGoalKm);
   el.dataPanelOpenCheck.checked = s.dataPanelOpen;
@@ -3138,7 +3137,6 @@ async function saveSettings() {
   const reminders = readReminderEditor();
   const next = {
     ...state.settings,
-    profileName: el.profileNameInput.value.trim(),
     plate: el.plateInput.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
     dailyGoalKm: clamp(Number(el.dailyGoalInput.value) || 0, 0, 1000),
     dataPanelOpen: el.dataPanelOpenCheck.checked,
@@ -3225,15 +3223,30 @@ async function loadWhipFromServer(verbose = false) {
   }
 }
 
-// Informa ao servidor a placa e o motorista deste aparelho (painel da frota).
+// Ícone de carro: verde = placa cadastrada no sistema, vermelho = não cadastrada.
+const CAR_KEY = 'veloff.vehicle.registered';
+function setCarStatus(registered) {
+  if (!el.carStatus) return;
+  el.carStatus.classList.toggle('car-ok', registered === true);
+  el.carStatus.classList.toggle('car-off', registered !== true);
+  localStorage.setItem(CAR_KEY, registered === true ? '1' : '0');
+}
+
+// Informa ao servidor a placa deste aparelho e atualiza o ícone (sem texto, sem ação).
 async function syncVehicle() {
-  if (!navigator.onLine) return;
+  if (!navigator.onLine) {
+    setCarStatus(localStorage.getItem(CAR_KEY) === '1');
+    return;
+  }
   try {
-    await apiAuth('/api/device/vehicle', {
+    const r = await apiAuth('/api/device/vehicle', {
       method: 'PUT',
-      body: { plate: state.settings.plate || null, driverName: state.settings.profileName || null },
+      body: { plate: state.settings.plate || null },
     });
-  } catch { /* tenta de novo no próximo ajuste ou na abertura do app */ }
+    setCarStatus(r.registered === true);
+  } catch {
+    setCarStatus(localStorage.getItem(CAR_KEY) === '1');
+  }
 }
 
 function bindSettingsEditor() {
