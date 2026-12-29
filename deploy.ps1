@@ -45,7 +45,7 @@ $target    = "${user}@${hostName}"
 # Arquivos e pastas que compoem a copia de producao.
 $items = @(
   '.htaccess',
-  'index.html', 'styles.css', 'app.js',
+  'index.html', 'styles.css', 'app.js', 'admin.html', 'admin.js',
   'live.html', 'live.js', 'live.css',
   'sw.js', 'manifest.webmanifest',
   'js', 'icons', 'vendor', 'fonts',

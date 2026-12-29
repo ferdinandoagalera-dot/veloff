@@ -255,10 +255,73 @@ function contentTypeFor(filePath) {
   return MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
 }
 
+const SESSION_MS = 12 * 3600 * 1000;
+
+// Placa livre: só letras e números, em maiúsculas, sem traço ou ponto. Mínimo de 3 caracteres.
+function normalizePlate(value) {
+  const plate = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  return plate.length >= 3 ? plate : null;
+}
+
+// Token OpenVibe (hbt_...) opcional no cadastro do veículo. Valida antes de salvar.
+function readOpenvibeToken(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const token = value.trim();
+  if (!/^hbt_[A-Za-z0-9]{20,}$/.test(token)) throw httpError(400, 'Token OpenVibe inválido (deve começar com hbt_)');
+  return token;
+}
+
+function readVehicleToken(body) {
+  return readOpenvibeToken(body.openvibeToken);
+}
+
+// Lista os canais (managed streams) da conta OpenVibe dona do token.
+async function openvibeManagedStreams(token) {
+  let res;
+  try {
+    res = await fetch('https://openvibe.live/api/streams/managed', {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw httpError(502, 'Não foi possível falar com o OpenVibe agora. Tente de novo.');
+  }
+  if (res.status === 401 || res.status === 403) throw httpError(400, 'Chave OpenVibe recusada. Confira se copiou inteira.');
+  if (!res.ok) throw httpError(502, `OpenVibe respondeu com erro ${res.status}`);
+  return res.json();
+}
+
+function cleanText(value, max) {
+  return String(value ?? '').trim().slice(0, max);
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  const [scheme, salt, hash] = String(stored || '').split('$');
+  if (scheme !== 'scrypt' || !salt || !hash) return false;
+  const expected = Buffer.from(hash, 'hex');
+  const actual = crypto.scryptSync(String(password), salt, expected.length);
+  return crypto.timingSafeEqual(actual, expected);
+}
+
 export async function createApp(options = {}) {
   const rootDir = path.resolve(options.rootDir || DEFAULT_ROOT);
   const dbPath = options.dbPath || process.env.DB_PATH || path.join(rootDir, 'data', 'veloff.sqlite');
   const db = openDb(dbPath);
+
+  // Primeiro administrador: criado só quando não existe nenhum.
+  // Padrão provisório: galera / 123456 (trocar depois). ADMIN_USER / ADMIN_PASSWORD sobrescrevem.
+  if (db.countAdmins() === 0) {
+    const user = (process.env.ADMIN_USER || 'galera').trim().toLowerCase();
+    const pass = process.env.ADMIN_PASSWORD || '123456';
+    db.createAdmin(crypto.randomUUID(), user, hashPassword(pass));
+    console.log(`Administrador criado: ${user}`);
+  }
   const geo = options.geo || createGeo(options.geoOptions);
   const sseClients = new Map();
   const heartbeat = setInterval(() => {
@@ -300,6 +363,147 @@ export async function createApp(options = {}) {
     return device;
   }
 
+  function adminFrom(req) {
+    const match = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+    if (!match) throw httpError(401, 'Entre como administrador');
+    const session = db.getAdminSession(sha256(match[1].trim()));
+    if (!session) throw httpError(401, 'Sessão expirada. Entre de novo');
+    return { ...session, tokenHash: sha256(match[1].trim()) };
+  }
+
+  function summaryTrip(t) {
+    return {
+      id: t.id,
+      name: t.name,
+      plate: t.plate,
+      driverName: t.driverName,
+      status: t.status,
+      startedAt: t.startedAt,
+      endedAt: t.endedAt,
+      distanceM: t.distanceM,
+      maxSpeedKmh: t.maxSpeedKmh,
+      movingMs: t.movingMs,
+      elapsedMs: t.elapsedMs,
+      destinationName: t.destinationName,
+    };
+  }
+
+  // Painel ao vivo: cada placa da frota (e placas desconhecidas que estão transmitindo).
+  function buildBoard() {
+    const now = Date.now();
+    const lastSeen = db.lastSeenByPlate();
+    const activeByPlate = new Map();
+    for (const t of db.activeTripsWithPlate()) {
+      if (!activeByPlate.has(t.plate)) activeByPlate.set(t.plate, t);
+    }
+    const vehicles = db.listVehicles();
+    const known = new Set(vehicles.map((v) => v.plate));
+    const entries = [
+      ...vehicles.map((v) => ({ plate: v.plate, name: v.name, notes: v.notes, registered: true })),
+      ...[...activeByPlate.keys()]
+        .filter((p) => !known.has(p))
+        .map((p) => ({ plate: p, name: '', notes: '', registered: false })),
+    ];
+    return {
+      now,
+      vehicles: entries.map((v) => {
+        const trip = activeByPlate.get(v.plate) || null;
+        const live = trip ? db.getLiveState(trip.id) : null;
+        const fresh = !!live && now - (live.updatedAt || 0) < 30000;
+        let status = 'offline';
+        if (trip && fresh && live.status === 'active') status = 'transmitting';
+        else if (trip && fresh && live.status === 'paused') status = 'paused';
+        else if (trip) status = 'no-signal';
+        return {
+          ...v,
+          status,
+          driverName: trip?.driverName || null,
+          tripId: trip?.id || null,
+          tripName: trip?.name || null,
+          live: live
+            ? {
+              updatedAt: live.updatedAt,
+              lat: live.lat,
+              lon: live.lon,
+              speedKmh: live.speedKmh,
+              distanceM: live.distanceM,
+              elapsedMs: live.elapsedMs,
+              city: live.city,
+            }
+            : null,
+          lastSeen: lastSeen.get(v.plate) || null,
+        };
+      }),
+    };
+  }
+
+  async function handleAdmin(req, res, method, parts, url) {
+    const sub = parts[2];
+    if (sub === 'login' && method === 'POST') {
+      const body = await readJson(req, 4096);
+      const username = cleanText(body.username, 60).toLowerCase();
+      const admin = username ? db.getAdminByUsername(username) : null;
+      if (!admin || !verifyPassword(body.password, admin.pass_hash)) {
+        throw httpError(401, 'Usuário ou senha inválidos');
+      }
+      const token = randomToken(32);
+      db.createAdminSession(sha256(token), admin.id, Date.now() + SESSION_MS);
+      return sendJson(res, 200, { token, username: admin.username });
+    }
+
+    const session = adminFrom(req);
+    if (sub === 'logout' && method === 'POST') {
+      db.deleteAdminSession(session.tokenHash);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (sub === 'me' && method === 'GET') return sendJson(res, 200, { username: session.username });
+    if (sub === 'board' && method === 'GET') return sendJson(res, 200, buildBoard());
+
+    if (sub === 'vehicles') {
+      if (parts.length === 3 && method === 'GET') return sendJson(res, 200, { vehicles: db.listVehicles() });
+      if (parts.length === 3 && method === 'POST') {
+        const body = await readJson(req, 16384);
+        const plate = normalizePlate(body.plate);
+        if (!plate) throw httpError(400, 'Placa inválida (mínimo 3 letras ou números)');
+        const token = readVehicleToken(body);
+        db.saveVehicle(plate, cleanText(body.name, 80).toUpperCase(), cleanText(body.notes, 500));
+        if (token) db.setVehicleToken(plate, token);
+        return sendJson(res, 201, { vehicle: db.getVehicle(plate) });
+      }
+      const plate = normalizePlate(parts[3]);
+      if (!plate) throw httpError(400, 'Placa inválida');
+      if (method === 'PUT') {
+        const body = await readJson(req, 16384);
+        const token = readVehicleToken(body);
+        db.saveVehicle(plate, cleanText(body.name, 80).toUpperCase(), cleanText(body.notes, 500));
+        if (token) db.setVehicleToken(plate, token);
+        return sendJson(res, 200, { vehicle: db.getVehicle(plate) });
+      }
+      if (method === 'DELETE') {
+        if (!db.deleteVehicle(plate)) throw httpError(404, 'Veículo não cadastrado');
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+
+    if (sub === 'trips' && method === 'GET') {
+      if (parts.length === 3) {
+        const plate = normalizePlate(url.searchParams.get('plate') || '');
+        const trips = plate ? db.tripsByPlate(plate) : db.tripsAllWithPlate();
+        return sendJson(res, 200, { trips: trips.map(summaryTrip) });
+      }
+      const trip = db.getTripAny(parts[3]);
+      if (!trip) throw httpError(404, 'Trajeto não encontrado');
+      const owner = db.getTripVehicle(trip.id);
+      const detail = db.getTripDetail(trip, false);
+      return sendJson(res, 200, {
+        trip: { ...summaryTrip({ ...detail, plate: owner?.plate, driverName: owner?.driverName }), route: detail.route, points: detail.points, events: detail.events },
+        live: db.getLiveState(trip.id),
+      });
+    }
+
+    throw httpError(404, 'Rota não encontrada');
+  }
+
   function ownedTrip(device, id) {
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) throw httpError(400, 'ID do trajeto inválido');
     const trip = db.getTrip(id, device.id);
@@ -320,6 +524,53 @@ export async function createApp(options = {}) {
       const token = randomToken(32);
       db.createDevice(deviceId, sha256(token));
       return sendJson(res, 201, { deviceId, token });
+    }
+
+    // Aparelho informa a placa do veículo e o nome do motorista (usado pelo painel admin).
+    if (parts[1] === 'device' && parts[2] === 'vehicle' && method === 'PUT') {
+      const device = authDevice(req);
+      const body = await readJson(req, 4096);
+      const plate = body.plate ? normalizePlate(body.plate) : null;
+      if (body.plate && !plate) throw httpError(400, 'Placa inválida (mínimo 3 letras ou números)');
+      const driverName = cleanText(body.driverName, 60) || null;
+      db.setDeviceVehicle(device.id, plate, driverName);
+      return sendJson(res, 200, { ok: true, plate, driverName });
+    }
+
+    // Usuário individual cola a própria chave OpenVibe (token hbt_) nas configurações do app.
+    if (parts[1] === 'device' && parts[2] === 'openvibe' && method === 'PUT') {
+      const device = authDevice(req);
+      const body = await readJson(req, 4096);
+      const token = readOpenvibeToken(body.token);
+      db.setDeviceOpenvibe(device.id, token);
+      if (!token) return sendJson(res, 200, { ok: true, cleared: true });
+      const data = await openvibeManagedStreams(token);
+      return sendJson(res, 200, {
+        ok: true,
+        streams: (data.managed_streams || []).length,
+        limit: data.limit ?? null,
+      });
+    }
+
+    // Endereço de envio (WHIP) do canal ligado a este aparelho.
+    if (parts[1] === 'device' && parts[2] === 'whip' && method === 'GET') {
+      const device = authDevice(req);
+      const info = db.getDeviceInfo(device.id) || {};
+      const token = (info.plate && db.getVehicleToken(info.plate)) || info.openvibeToken;
+      if (!token) throw httpError(404, 'Nenhuma chave OpenVibe cadastrada para este aparelho');
+      const data = await openvibeManagedStreams(token);
+      const stream = (data.managed_streams || [])[0];
+      if (!stream || !stream.stream_key) throw httpError(404, 'A conta OpenVibe não tem canal de transmissão');
+      return sendJson(res, 200, {
+        whipUrl: `https://whip.openvibe.live/whip/${stream.stream_key}`,
+        title: stream.title || null,
+        streams: (data.managed_streams || []).length,
+        limit: data.limit ?? null,
+      });
+    }
+
+    if (parts[1] === 'admin') {
+      return handleAdmin(req, res, method, parts, url);
     }
 
     // Public live endpoints
@@ -518,6 +769,7 @@ export async function createApp(options = {}) {
     let relPath;
     if (url.pathname === '/') relPath = '/index.html';
     else if (/^\/live\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) relPath = '/live.html';
+    else if (url.pathname === '/admin' || url.pathname === '/admin/') relPath = '/admin.html';
     else relPath = decodeURIComponent(url.pathname);
 
     const normalized = path.posix.normalize(relPath);

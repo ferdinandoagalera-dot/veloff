@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>VELOFF — Painel da frota</title>
+<style>
+  :root { --bg:#05060f; --panel:#0b1028; --line:rgba(120,140,255,.22); --text:#eef2ff; --muted:#8c96c4; --cyan:#00f5ff; --magenta:#ff2bd6; --ok:#2dffb3; --warn:#ffd166; --bad:#ff3b55; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; min-height:100vh; }
+  .hidden { display:none !important; }
+  header { display:flex; align-items:center; gap:12px; padding:12px 18px; border-bottom:1px solid var(--line); background:rgba(5,6,20,.9); position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  .brand { font-weight:900; letter-spacing:.16em; color:var(--cyan); }
+  .brand small { color:var(--muted); font-weight:600; letter-spacing:.04em; margin-left:6px; }
+  .grow { flex:1; }
+  nav { display:flex; gap:6px; }
+  nav button { background:transparent; color:var(--muted); border:1px solid transparent; border-radius:10px; padding:7px 12px; cursor:pointer; font-weight:700; }
+  nav button.on { color:#051018; background:linear-gradient(160deg,#00e5f0,#7b5cff); }
+  main { padding:16px 18px 40px; max-width:1200px; margin:0 auto; }
+  h2 { margin:4px 0 12px; font-size:16px; letter-spacing:.06em; text-transform:uppercase; color:#cfd6ff; }
+  .muted { color:var(--muted); font-size:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
+  .plate { font-family:ui-monospace,Consolas,monospace; font-size:20px; font-weight:900; letter-spacing:.08em; }
+  .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:.06em; border:1px solid var(--line); }
+  .b-transmitting { color:var(--ok); border-color:rgba(45,255,179,.5); }
+  .b-paused { color:var(--warn); border-color:rgba(255,209,102,.5); }
+  .b-no-signal { color:var(--bad); border-color:rgba(255,59,85,.5); }
+  .b-offline { color:var(--muted); }
+  .b-unreg { color:var(--magenta); border-color:rgba(255,43,214,.5); }
+  .speed { font-size:44px; font-weight:900; color:var(--cyan); line-height:1; margin:10px 0 4px; font-variant-numeric:tabular-nums; }
+  .kv { display:grid; grid-template-columns:1fr 1fr; gap:6px 10px; margin-top:10px; font-size:12px; }
+  .kv b { display:block; color:var(--muted); font-weight:700; font-size:10px; letter-spacing:.08em; text-transform:uppercase; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  input, select, textarea { background:rgba(3,6,20,.8); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:9px 11px; font:inherit; }
+  input:focus, select:focus, textarea:focus { outline:2px solid rgba(0,245,255,.5); outline-offset:1px; }
+  button.btn { background:linear-gradient(160deg,#00e5f0,#7b5cff); color:#051018; border:0; border-radius:10px; padding:9px 14px; font-weight:800; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button.danger { background:rgba(255,59,85,.15); color:#ffb3bf; border:1px solid rgba(255,59,85,.4); }
+  button.small { padding:5px 9px; font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); font-size:13px; }
+  th { color:var(--muted); font-size:11px; letter-spacing:.08em; text-transform:uppercase; }
+  tr.click { cursor:pointer; }
+  tr.click:hover td { background:rgba(0,245,255,.06); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:12px 0; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .stat b { display:block; color:var(--muted); font-size:10px; letter-spacing:.08em; text-transform:uppercase; }
+  .stat span { font-size:18px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .err { color:#ffb3bf; min-height:18px; font-size:13px; margin-top:8px; }
+  #login { max-width:340px; margin:12vh auto 0; }
+  #login form { display:grid; gap:10px; }
+  svg.route { width:100%; height:300px; background:#070b1f; border:1px solid var(--line); border-radius:12px; }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .fleet-form { display:grid; grid-template-columns:130px 1fr 1fr 1.3fr 1.3fr auto; gap:8px; align-items:end; margin-bottom:14px; }
+  @media (max-width:640px) { .fleet-form { grid-template-columns:1fr; } nav button { padding:6px 8px; font-size:12px; } }
+</style>
+</head>
+<body>
+
+<section id="login" class="card">
+  <div class="brand" style="margin-bottom:6px">VELOFF <small>Painel da frota</small></div>
+  <div class="muted" style="margin-bottom:12px">Entre com o usuário de administrador.</div>
+  <form id="loginForm">
+    <input id="loginUser" type="text" autocomplete="username" placeholder="Usuário" required>
+    <input id="loginPass" type="password" autocomplete="current-password" placeholder="Senha" required>
+    <button class="btn" type="submit">Entrar</button>
+    <div id="loginErr" class="err"></div>
+  </form>
+</section>
+
+<div id="app" class="hidden">
+  <header>
+    <span class="brand">VELOFF <small>Painel da frota</small></span>
+    <span class="grow"></span>
+    <nav>
+      <button data-tab="live" class="on">Ao vivo</button>
+      <button data-tab="fleet">Frota</button>
+      <button data-tab="trips">Trajetos</button>
+    </nav>
+    <span id="whoami" class="muted"></span>
+    <button id="logoutBtn" class="ghost small" type="button">Sair</button>
+  </header>
+
+  <main>
+    <!-- AO VIVO -->
+    <section id="tab-live">
+      <div class="toolbar">
+        <h2 style="margin:0">Transmissão das placas</h2>
+        <span id="liveInfo" class="muted">Atualiza a cada 3 segundos</span>
+      </div>
+      <div id="liveGrid" class="grid"></div>
+      <p id="liveEmpty" class="muted hidden">Nenhuma placa cadastrada ou transmitindo ainda. Cadastre os veículos na aba Frota.</p>
+    </section>
+
+    <!-- FROTA -->
+    <section id="tab-fleet" class="hidden">
+      <h2>Cadastro da frota</h2>
+      <p class="muted">A placa é o identificador do velocímetro: o aparelho informa a placa nas configurações e o nome do motorista.</p>
+      <form id="fleetForm" class="card fleet-form">
+        <label>Placa<input id="fPlate" type="text" maxlength="8" placeholder="ABC1D23" required></label>
+        <label>Veículo<input id="fName" type="text" maxlength="80" placeholder="Ex.: Fiorino branca"></label>
+        <label>Observações<input id="fNotes" type="text" maxlength="500" placeholder="Opcional"></label>
+        <label>Token OpenVibe<input id="fToken" type="password" autocomplete="off" spellcheck="false" placeholder="hbt_… (opcional)"></label>
+        <button class="btn" type="submit">Salvar</button>
+      </form>
+      <div id="fleetErr" class="err"></div>
+      <div class="card" style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Placa</th><th>Veículo</th><th>Observações</th><th>OpenVibe</th><th>Último trajeto</th><th></th></tr></thead>
+          <tbody id="fleetBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TRAJETOS -->
+    <section id="tab-trips" class="hidden">
+      <div id="tripsList">
+        <div class="toolbar">
+          <h2 style="margin:0">Relatório de trajetos</h2>
+          <div class="row">
+            <select id="tripPlate"><option value="">Todas as placas</option></select>
+          </div>
+        </div>
+        <div class="card" style="overflow-x:auto">
+          <table>
+            <thead><tr><th>Início</th><th>Placa</th><th>Motorista</th><th>Trajeto</th><th>Distância</th><th>Máx.</th><th>Status</th></tr></thead>
+            <tbody id="tripsBody"></tbody>
+          </table>
+        </div>
+        <p id="tripsEmpty" class="muted hidden">Nenhum trajeto encontrado.</p>
+      </div>
+      <div id="tripDetail" class="hidden">
+        <div class="toolbar">
+          <button id="backTrips" class="ghost small" type="button">← Voltar aos trajetos</button>
+          <span id="detailTitle" class="muted"></span>
+        </div>
+        <div id="detailStats" class="stats"></div>
+        <svg id="routeSvg" class="route" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Traçado do trajeto"></svg>
+        <h2 style="margin-top:16px">Eventos</h2>
+        <div class="card" style="overflow-x:auto">
+          <table>
+            <thead><tr><th>Hora</th><th>Evento</th><th>Detalhe</th></tr></thead>
+            <tbody id="eventsBody"></tbody>
+          </table>
+        </div>
+        <p id="eventsEmpty" class="muted hidden">Nenhum evento neste trajeto.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="./admin.js" type="module"></script>
+</body>
+</html>

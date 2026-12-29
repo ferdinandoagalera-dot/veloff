@@ -88,6 +88,28 @@ CREATE TABLE IF NOT EXISTS live_state (
   updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS admins (
+  id TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  pass_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  token_hash TEXT PRIMARY KEY,
+  admin_id TEXT NOT NULL REFERENCES admins(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vehicles (
+  plate TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS geocode_cache (
   cache_key TEXT PRIMARY KEY,
   payload_json TEXT NOT NULL,
@@ -151,10 +173,33 @@ function eventFromRow(row) {
   };
 }
 
+function vehicleFromRow(row) {
+  return {
+    plate: row.plate,
+    name: row.name,
+    notes: row.notes,
+    // O token nunca sai do servidor completo: o painel só recebe se existe e os 4 últimos caracteres.
+    hasOpenvibeToken: !!row.openvibe_token,
+    openvibeTokenTail: row.openvibe_token ? row.openvibe_token.slice(-4) : null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function openDb(dbPath) {
   if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
+  // Migração: placa e motorista do aparelho (bases antigas não têm essas colunas).
+  for (const sql of [
+    'ALTER TABLE devices ADD COLUMN plate TEXT',
+    'ALTER TABLE devices ADD COLUMN driver_name TEXT',
+    'ALTER TABLE vehicles ADD COLUMN openvibe_token TEXT',
+    'ALTER TABLE devices ADD COLUMN openvibe_token TEXT',
+  ]) {
+    try { db.exec(sql); } catch { /* coluna já existe */ }
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS devices_plate ON devices(plate)');
   db.prepare(
     `INSERT INTO schema_meta (key, value) VALUES ('version', '1')
      ON CONFLICT(key) DO NOTHING`
@@ -163,6 +208,48 @@ export function openDb(dbPath) {
   const stmt = {
     insertDevice: db.prepare('INSERT INTO devices (id, token_hash, created_at) VALUES (?, ?, ?)'),
     deviceByHash: db.prepare('SELECT id, created_at FROM devices WHERE token_hash = ?'),
+    setDevicePlate: db.prepare('UPDATE devices SET plate = ?, driver_name = ? WHERE id = ?'),
+    setDeviceOpenvibe: db.prepare('UPDATE devices SET openvibe_token = ? WHERE id = ?'),
+    deviceInfo: db.prepare('SELECT plate, driver_name, openvibe_token FROM devices WHERE id = ?'),
+    countAdmins: db.prepare('SELECT COUNT(*) AS n FROM admins'),
+    adminByUsername: db.prepare('SELECT id, username, pass_hash FROM admins WHERE username = ?'),
+    insertAdmin: db.prepare('INSERT INTO admins (id, username, pass_hash, created_at) VALUES (?, ?, ?, ?)'),
+    insertAdminSession: db.prepare('INSERT INTO admin_sessions (token_hash, admin_id, created_at, expires_at) VALUES (?, ?, ?, ?)'),
+    adminSession: db.prepare(`
+      SELECT a.id, a.username, s.expires_at FROM admin_sessions s
+      JOIN admins a ON a.id = s.admin_id WHERE s.token_hash = ?
+    `),
+    deleteAdminSession: db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?'),
+    purgeAdminSessions: db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?'),
+    listVehicles: db.prepare('SELECT * FROM vehicles ORDER BY plate'),
+    vehicleByPlate: db.prepare('SELECT * FROM vehicles WHERE plate = ?'),
+    upsertVehicle: db.prepare(`
+      INSERT INTO vehicles (plate, name, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(plate) DO UPDATE SET name = excluded.name, notes = excluded.notes, updated_at = excluded.updated_at
+    `),
+    deleteVehicle: db.prepare('DELETE FROM vehicles WHERE plate = ?'),
+    setVehicleToken: db.prepare('UPDATE vehicles SET openvibe_token = ?, updated_at = ? WHERE plate = ?'),
+    // Último instante com dados de trajeto por placa (para "visto por último").
+    lastSeenByPlate: db.prepare(`
+      SELECT d.plate AS plate, MAX(t.updated_at) AS last_seen FROM devices d
+      JOIN trips t ON t.device_id = d.id WHERE d.plate IS NOT NULL GROUP BY d.plate
+    `),
+    activeTripsWithPlate: db.prepare(`
+      SELECT t.*, d.plate AS plate, d.driver_name AS driver_name FROM trips t
+      JOIN devices d ON d.id = t.device_id
+      WHERE d.plate IS NOT NULL AND t.status IN ('active', 'paused')
+      ORDER BY t.updated_at DESC
+    `),
+    tripsByPlate: db.prepare(`
+      SELECT t.*, d.plate AS plate, d.driver_name AS driver_name FROM trips t
+      JOIN devices d ON d.id = t.device_id
+      WHERE d.plate = ? ORDER BY t.started_at DESC LIMIT 300
+    `),
+    tripsAllWithPlate: db.prepare(`
+      SELECT t.*, d.plate AS plate, d.driver_name AS driver_name FROM trips t
+      JOIN devices d ON d.id = t.device_id
+      ORDER BY t.started_at DESC LIMIT 300
+    `),
     tripById: db.prepare('SELECT * FROM trips WHERE id = ? AND device_id = ?'),
     tripByIdAny: db.prepare('SELECT * FROM trips WHERE id = ?'),
     tripsByDevice: db.prepare('SELECT * FROM trips WHERE device_id = ? ORDER BY started_at DESC LIMIT 500'),
@@ -389,6 +476,101 @@ export function openDb(dbPath) {
 
     putGeoCache(key, payload) {
       stmt.putGeo.run(key, JSON.stringify(payload), Date.now());
+    },
+
+    getTripVehicle(tripId) {
+      const row = db.prepare(`
+        SELECT d.plate AS plate, d.driver_name AS driverName FROM trips t
+        JOIN devices d ON d.id = t.device_id WHERE t.id = ?
+      `).get(tripId);
+      return row || null;
+    },
+
+    setDeviceOpenvibe(deviceId, token) {
+      stmt.setDeviceOpenvibe.run(token ?? null, deviceId);
+    },
+
+    getDeviceInfo(deviceId) {
+      const row = stmt.deviceInfo.get(deviceId);
+      return row ? { plate: row.plate, driverName: row.driver_name, openvibeToken: row.openvibe_token } : null;
+    },
+
+    setDeviceVehicle(deviceId, plate, driverName) {
+      stmt.setDevicePlate.run(plate ?? null, driverName ?? null, deviceId);
+    },
+
+    countAdmins() {
+      return stmt.countAdmins.get().n;
+    },
+
+    getAdminByUsername(username) {
+      return stmt.adminByUsername.get(username) || null;
+    },
+
+    createAdmin(id, username, passHash) {
+      stmt.insertAdmin.run(id, username, passHash, Date.now());
+    },
+
+    createAdminSession(tokenHash, adminId, expiresAt) {
+      const now = Date.now();
+      stmt.purgeAdminSessions.run(now);
+      stmt.insertAdminSession.run(tokenHash, adminId, now, expiresAt);
+    },
+
+    getAdminSession(tokenHash) {
+      const row = stmt.adminSession.get(tokenHash);
+      if (!row || row.expires_at <= Date.now()) return null;
+      return { id: row.id, username: row.username, expiresAt: row.expires_at };
+    },
+
+    deleteAdminSession(tokenHash) {
+      stmt.deleteAdminSession.run(tokenHash);
+    },
+
+    listVehicles() {
+      return stmt.listVehicles.all().map(vehicleFromRow);
+    },
+
+    getVehicle(plate) {
+      const row = stmt.vehicleByPlate.get(plate);
+      return row ? vehicleFromRow(row) : null;
+    },
+
+    saveVehicle(plate, name, notes) {
+      const now = Date.now();
+      stmt.upsertVehicle.run(plate, name, notes, now, now);
+      return this.getVehicle(plate);
+    },
+
+    setVehicleToken(plate, token) {
+      stmt.setVehicleToken.run(token, Date.now(), plate);
+    },
+
+    getVehicleToken(plate) {
+      const row = db.prepare('SELECT openvibe_token FROM vehicles WHERE plate = ?').get(plate);
+      return row?.openvibe_token || null;
+    },
+
+    deleteVehicle(plate) {
+      return stmt.deleteVehicle.run(plate).changes > 0;
+    },
+
+    lastSeenByPlate() {
+      const map = new Map();
+      for (const r of stmt.lastSeenByPlate.all()) map.set(r.plate, r.last_seen);
+      return map;
+    },
+
+    activeTripsWithPlate() {
+      return stmt.activeTripsWithPlate.all().map((r) => ({ ...tripFromRow(r), plate: r.plate, driverName: r.driver_name }));
+    },
+
+    tripsByPlate(plate) {
+      return stmt.tripsByPlate.all(plate).map((r) => ({ ...tripFromRow(r), plate: r.plate, driverName: r.driver_name }));
+    },
+
+    tripsAllWithPlate() {
+      return stmt.tripsAllWithPlate.all().map((r) => ({ ...tripFromRow(r), plate: r.plate, driverName: r.driver_name }));
     },
 
     close() {

@@ -10,7 +10,7 @@ import {
   removeChunkFile, storageEstimate,
 } from './js/store.js';
 import {
-  ensureDevice, pushTripRemote, fetchRemoteTrips, fetchRemoteTrip, deleteTripRemote,
+  ensureDevice, apiAuth, pushTripRemote, fetchRemoteTrips, fetchRemoteTrip, deleteTripRemote,
   createShare, revokeShare, reverseGeocode, searchPlaces, requestRoute, postLiveState,
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
@@ -95,6 +95,9 @@ const el = {
   configPanel: $id('configPanel'),
   configCloseBtn: $id('configCloseBtn'),
   profileNameInput: $id('profileNameInput'),
+  plateInput: $id('plateInput'),
+  openvibeKeyInput: $id('openvibeKeyInput'),
+  openvibeStatus: $id('openvibeStatus'),
   dailyGoalInput: $id('dailyGoalInput'),
   dataPanelOpenCheck: $id('dataPanelOpenCheck'),
   gaugeGallery: $id('gaugeGallery'),
@@ -223,6 +226,7 @@ const GAUGE_STYLES = {
 };
 const DEFAULT_SETTINGS = {
   profileName: '',
+  plate: '',
   visibility: 55,
   speedFont: 'digital',
   gaugeStyle: 'neon',
@@ -281,6 +285,7 @@ function normalizeSettings(raw) {
     : DEFAULT_REMINDERS.map((it) => ({ ...it }));
   return {
     profileName: String(src.profileName || '').trim().slice(0, 60),
+    plate: String(src.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8),
     visibility: num(Number(src.visibility), 55, 0, 100),
     speedFont: SPEED_FONT_IDS.includes(src.speedFont) ? src.speedFont : 'digital',
     gaugeStyle: GAUGE_STYLES[src.gaugeStyle] ? src.gaugeStyle : 'neon',
@@ -3089,6 +3094,7 @@ function openSettingsSheet() {
   if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
   const s = state.settings;
   el.profileNameInput.value = s.profileName || '';
+  el.plateInput.value = s.plate || '';
   el.dailyGoalInput.value = String(s.dailyGoalKm);
   el.dataPanelOpenCheck.checked = s.dataPanelOpen;
   el.gaugeMaxInput.value = String(s.gaugeMax);
@@ -3133,6 +3139,7 @@ async function saveSettings() {
   const next = {
     ...state.settings,
     profileName: el.profileNameInput.value.trim(),
+    plate: el.plateInput.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
     dailyGoalKm: clamp(Number(el.dailyGoalInput.value) || 0, 0, 1000),
     dataPanelOpen: el.dataPanelOpenCheck.checked,
     gaugeMax: clamp(Number(el.gaugeMaxInput.value) || 200, 120, 400),
@@ -3166,7 +3173,53 @@ async function saveSettings() {
   applyDataPanelOpen(state.settings.dataPanelOpen, false);
   renderGoalRail();
   closeConfigPanel();
+  syncVehicle();
+  const openvibeKey = el.openvibeKeyInput.value.trim();
+  if (openvibeKey) {
+    el.openvibeKeyInput.value = '';
+    saveOpenvibeKey(openvibeKey);
+  }
   showToast('Configuração salva');
+}
+
+function setOpenvibeStatus(text, ok = false) {
+  if (!el.openvibeStatus) return;
+  el.openvibeStatus.textContent = text;
+  el.openvibeStatus.style.color = ok ? 'var(--ok)' : '';
+}
+
+// Valida a chave colada e preenche o endereço de envio com o canal dela.
+async function saveOpenvibeKey(token) {
+  setOpenvibeStatus('Verificando chave…');
+  try {
+    await apiAuth('/api/device/openvibe', { method: 'PUT', body: { token } });
+    setOpenvibeStatus('Chave válida. Buscando o canal…');
+    await loadWhipFromServer(true);
+  } catch (err) {
+    setOpenvibeStatus(err.message || 'Não foi possível validar a chave');
+  }
+}
+
+// Busca o endereço de envio do canal (silencioso na abertura do app).
+async function loadWhipFromServer(verbose = false) {
+  try {
+    const r = await apiAuth('/api/device/whip');
+    if (el.whipUrlInput) el.whipUrlInput.value = r.whipUrl;
+    setOpenvibeStatus(`Canal pronto: ${r.title || 'transmissão'} (${r.streams} canal(is) na conta)`, true);
+  } catch (err) {
+    if (verbose) setOpenvibeStatus(err.message || 'Canal indisponível');
+  }
+}
+
+// Informa ao servidor a placa e o motorista deste aparelho (painel da frota).
+async function syncVehicle() {
+  if (!navigator.onLine) return;
+  try {
+    await apiAuth('/api/device/vehicle', {
+      method: 'PUT',
+      body: { plate: state.settings.plate || null, driverName: state.settings.profileName || null },
+    });
+  } catch { /* tenta de novo no próximo ajuste ou na abertura do app */ }
 }
 
 function bindSettingsEditor() {
@@ -4087,7 +4140,7 @@ async function init() {
 
   if (navigator.onLine) {
     requestSync(false);
-    ensureDevice().catch(() => {});
+    ensureDevice().then(() => { syncVehicle(); return loadWhipFromServer(false); }).catch(() => {});
   }
   updateSyncStatus();
 

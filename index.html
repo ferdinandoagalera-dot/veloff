@@ -69,6 +69,15 @@
         <span>Nome (base para o login futuro)</span>
         <input id="profileNameInput" type="text" maxlength="60" autocomplete="name" placeholder="Seu nome">
       </label>
+      <label class="field compact">
+        <span>Placa do veículo (opcional)</span>
+        <input id="plateInput" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC1D23">
+      </label>
+      <label class="field compact">
+        <span>Chave OpenVibe (opcional, para transmitir vídeo)</span>
+        <input id="openvibeKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="hbt_…">
+      </label>
+      <div id="openvibeStatus" class="field-hint"></div>
       <div class="field-hint">Salvo apenas neste aparelho (localStorage). O acesso com login será criado depois dos testes em campo.</div>
     </div>
 
