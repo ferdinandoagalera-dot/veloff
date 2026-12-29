@@ -160,8 +160,187 @@ function renderBoard(board) {
   }).join('');
 }
 
-// Modal com o player do canal da OpenVibe (somente leitura).
+// --- Visualização ao vivo dentro do admin ---
+// WebRTC pelo SFU da OpenVibe. O navegador só fala com este servidor (SSE + POST); o servidor fala com a OpenVibe.
+const MEDIASOUP_MODULE = `${APP_BASE}/vendor/mediasoup/mediasoup-client.mjs`;
+let mediasoupModule = null;
+let viewer = null; // só uma visualização por vez
+
+function setWatchStatus(text, tone = '') {
+  const s = document.getElementById('watchStatus');
+  if (s) { s.textContent = text; s.dataset.tone = tone; }
+}
+
+// Encerra a visualização atual (troca de placa, fechar o modal, erro definitivo).
+function stopViewer() {
+  const v = viewer;
+  viewer = null;
+  if (!v) return;
+  v.stopped = true;
+  v.abort?.abort();
+  try { v.transport?.close(); } catch { /* ignore */ }
+  const video = document.getElementById('watchVideo');
+  if (video) { video.pause(); video.srcObject = null; }
+}
+
+function retryViewer(v, why) {
+  if (v.stopped) return;
+  v.abort?.abort();
+  try { v.transport?.close(); } catch { /* ignore */ }
+  v.attempts = (v.attempts || 0) + 1;
+  if (v.attempts > 4) {
+    setWatchStatus(`${why}. Não consegui reconectar: toque em "Tentar de novo".`, 'err');
+    return;
+  }
+  setWatchStatus(`${why}. Reconectando (${v.attempts}/4)…`, 'warn');
+  setTimeout(() => { if (!v.stopped) runViewer(v); }, 3000 * v.attempts);
+}
+
+async function sendViewer(v, msg) {
+  try {
+    await api(`/view/${encodeURIComponent(v.plate)}/send`, { method: 'POST', body: msg });
+  } catch (err) {
+    if (!v.stopped) setWatchStatus(`Falha na sinalização: ${err.message}`, 'err');
+  }
+}
+
+// Trata uma mensagem de sinalização do protocolo do /ws/broadcast (role=viewer).
+async function handleViewerMsg(v, msg, video) {
+  switch (msg.type) {
+    case 'welcome':
+      setWatchStatus('Conectado. Aguardando o vídeo…');
+      return sendViewer(v, { type: 'watch' });
+    case 'broadcaster-ready':
+      return sendViewer(v, { type: 'watch' });
+    case 'watch-queued':
+      return setWatchStatus('A transmissão está iniciando…', 'warn');
+    case 'sfu-source-unavailable':
+      return setWatchStatus(`Transmissão indisponível agora${msg.reason ? `: ${msg.reason}` : ''}.`, 'warn');
+    case 'sfu-viewer-ready':
+      if (!v.device.loaded) await v.device.load({ routerRtpCapabilities: msg.rtpCapabilities });
+      v.producers = msg.producers || [];
+      return sendViewer(v, { type: 'sfu-viewer-create-transport' });
+    case 'sfu-viewer-transport-created': {
+      v.transportId = msg.id;
+      v.transport = v.device.createRecvTransport({
+        id: msg.id,
+        iceParameters: msg.iceParameters,
+        iceCandidates: msg.iceCandidates,
+        dtlsParameters: msg.dtlsParameters,
+        iceServers: msg.iceServers,
+      });
+      v.transport.on('connect', ({ dtlsParameters }, callback, errback) => {
+        v.connectCb = { callback, errback };
+        sendViewer(v, { type: 'sfu-viewer-connect-transport', transportId: msg.id, dtlsParameters });
+      });
+      v.transport.on('connectionstatechange', (state) => {
+        if (state === 'failed') retryViewer(v, 'A conexão de vídeo caiu');
+      });
+      return;
+    }
+    case 'sfu-viewer-transport-connected':
+      v.connectCb?.callback();
+      v.connectCb = null;
+      if (!v.producers.length) return setWatchStatus('A transmissão não tem faixas de áudio/vídeo.', 'warn');
+      for (const p of v.producers) {
+        await sendViewer(v, {
+          type: 'sfu-viewer-consume',
+          transportId: v.transportId,
+          producerId: p.producerId ?? p.id,
+          rtpCapabilities: v.device.rtpCapabilities,
+        });
+      }
+      return;
+    case 'sfu-viewer-consumed': {
+      const consumer = await v.transport.consume({
+        id: msg.id,
+        producerId: msg.producerId,
+        kind: msg.kind,
+        rtpParameters: msg.rtpParameters,
+      });
+      v.stream.addTrack(consumer.track);
+      v.attempts = 0;
+      setWatchStatus('Ao vivo', 'ok');
+      video.play().catch(() => setWatchStatus('Ao vivo. Toque no vídeo para ouvir o som.', 'warn'));
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+// Uma tentativa de visualização: abre o SSE, roteia a sinalização e reconecta se a conexão cair.
+async function runViewer(v) {
+  mediasoupModule ??= await import(MEDIASOUP_MODULE);
+  const video = document.getElementById('watchVideo');
+  if (!video || v.stopped) return;
+  v.abort = new AbortController();
+  v.device = new mediasoupModule.Device();
+  v.stream = new MediaStream();
+  v.producers = [];
+  video.srcObject = v.stream;
+
+  let res;
+  try {
+    res = await fetch(`${APP_BASE}/api/admin/view/${encodeURIComponent(v.plate)}/events`, {
+      headers: { Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY)}` },
+      cache: 'no-store',
+      signal: v.abort.signal,
+    });
+  } catch (err) {
+    if (!v.stopped) retryViewer(v, `Sem conexão com o servidor (${err.message})`);
+    return;
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (!v.stopped) setWatchStatus(data.error || `Erro ${res.status} ao abrir o vídeo.`, res.status === 409 ? 'off' : 'err');
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let closedCode = null;
+  try {
+    while (!v.stopped) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let end;
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const chunk = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+        if (!line) continue; // comentários de keepalive
+        let msg;
+        try { msg = JSON.parse(line.slice(6)); } catch { continue; }
+        if (msg.type === 'upstream-closed') closedCode = msg.code;
+        await handleViewerMsg(v, msg, video);
+      }
+    }
+  } catch (err) {
+    if (v.stopped) return;
+    closedCode ??= 'rede';
+  }
+  if (v.stopped) return;
+  if (closedCode === 4004) {
+    stopViewer();
+    setWatchStatus('A transmissão saiu do ar.', 'off');
+    return;
+  }
+  retryViewer(v, 'A conexão com a transmissão foi interrompida');
+}
+
+async function startViewer(plate) {
+  stopViewer();
+  setWatchStatus('Conectando…');
+  viewer = { plate, stopped: false, attempts: 0 };
+  runViewer(viewer);
+}
+
+// Modal com o vídeo ao vivo da placa (somente leitura). Troca de placa encerra a conexão anterior antes.
 function openWatch(plate) {
+  stopViewer();
   document.getElementById('watchModal')?.remove();
   const modal = document.createElement('div');
   modal.id = 'watchModal';
@@ -172,32 +351,38 @@ function openWatch(plate) {
         <b>${esc(fmtPlate(plate))} · vídeo ao vivo</b>
         <button class="ghost small" type="button" data-watch-close>Fechar</button>
       </div>
-      <div id="watchBody" style="margin-top:12px" class="muted">Carregando…</div>
+      <video id="watchVideo" controls playsinline autoplay style="margin-top:12px;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px"></video>
+      <div id="watchStatus" class="muted" style="margin-top:8px">Verificando a transmissão…</div>
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="ghost small" type="button" data-watch-retry>Tentar de novo</button>
+        <a id="watchOpenLink" class="ghost small" target="_blank" rel="noopener" hidden>Abrir no OpenVibe</a>
+      </div>
     </div>`;
   modal.addEventListener('click', (e) => {
-    if (e.target === modal || e.target.closest('[data-watch-close]')) modal.remove();
+    if (e.target === modal || e.target.closest('[data-watch-close]')) {
+      stopViewer();
+      modal.remove();
+    } else if (e.target.closest('[data-watch-retry]')) {
+      startViewer(plate);
+    }
   });
   document.body.appendChild(modal);
   api(`/watch/${encodeURIComponent(plate)}`)
     .then((data) => {
-      const body = document.getElementById('watchBody');
-      if (!body) return;
-      if (data.embedUrl) {
-        // O OpenVibe não permite exibir a página do canal dentro de outro site (X-Frame-Options), então abre em outra aba.
-        body.innerHTML = `
-          <p>A transmissão está ao vivo na OpenVibe.</p>
-          <a class="ghost small" href="${esc(data.embedUrl)}" target="_blank" rel="noopener" style="display:inline-block;padding:10px 14px">▶ Abrir o vídeo no OpenVibe (@${esc(data.channel || '')})</a>
-          <div style="margin-top:8px;font-size:12px">O OpenVibe não deixa mostrar o vídeo dentro deste painel; o link abre o canal em nova aba.</div>`;
-      } else if (!data.live) {
-        body.innerHTML = `A placa não está ao vivo na OpenVibe agora.${data.channel ? ` Último canal: <a href="https://openvibe.live/@${esc(data.channel)}" target="_blank" rel="noopener">@${esc(data.channel)}</a>.` : ''}`;
-      } else {
-        body.innerHTML = `Ao vivo, mas o canal não foi identificado na resposta da OpenVibe.<br><span style="font-size:12px">Campos recebidos: ${(data.fields || []).map(esc).join(', ') || 'nenhum'}</span>`;
+      if (!document.getElementById('watchModal')) return;
+      if (data.channel) {
+        const link = document.getElementById('watchOpenLink');
+        link.href = `https://openvibe.live/@${encodeURIComponent(data.channel)}`;
+        link.textContent = `Abrir no OpenVibe (@${data.channel})`;
+        link.hidden = false;
       }
+      if (!data.live) {
+        setWatchStatus('A placa não está ao vivo na OpenVibe agora.', 'off');
+        return;
+      }
+      startViewer(plate);
     })
-    .catch((err) => {
-      const body = document.getElementById('watchBody');
-      if (body) body.textContent = err.message;
-    });
+    .catch((err) => setWatchStatus(err.message, 'err'));
 }
 
 $('liveGrid').addEventListener('click', (e) => {

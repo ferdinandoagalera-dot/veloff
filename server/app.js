@@ -310,6 +310,60 @@ function findEmbedUrl(obj) {
   return { url, fields };
 }
 
+// --- Visualização WebRTC (proxy de sinalização) ---
+// Tipos que o navegador pode enviar à OpenVibe (protocolo do /ws/broadcast, role=viewer).
+const VIEW_OUT_TYPES = new Set(['watch', 'sfu-viewer-create-transport', 'sfu-viewer-connect-transport', 'sfu-viewer-consume']);
+// Uma visualização por sessão de admin: admin_token_hash -> { plate, ws }.
+const viewers = new Map();
+
+async function openViewerStream(db, adminHash, plate, req, res) {
+  const token = db.getVehicleToken(plate);
+  if (!token) throw httpError(404, 'Veículo sem chave OpenVibe cadastrada');
+  // Mesmo canal que o aparelho publica: o primeiro da conta (managed_streams[0]), como no envio.
+  const data = await openvibeManagedStreams(token);
+  const slot = (data.managed_streams || [])[0];
+  if (!slot) throw httpError(404, 'A conta OpenVibe não tem canal');
+  // A sessão ao vivo deste canal (id da transmissão, usado no WebSocket de viewer).
+  const live = await openvibePublicLive(null, slot.id);
+  if (!live) throw httpError(409, 'A transmissão não está ao vivo agora');
+
+  const prev = viewers.get(adminHash);
+  if (prev) { try { prev.ws.close(); } catch { /* ignore */ } viewers.delete(adminHash); }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.write(': conectado\n\n');
+  const send = (obj) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
+  const keepAlive = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 15000);
+
+  // O token vai só na URL do WebSocket feito pelo servidor (documentado pela OpenVibe). Nunca chega ao navegador nem aos logs.
+  const ws = new WebSocket(`wss://openvibe.live/ws/broadcast?streamId=${encodeURIComponent(live.id)}&role=viewer&token=${encodeURIComponent(token)}`);
+  const entry = { plate, ws };
+  viewers.set(adminHash, entry);
+
+  ws.addEventListener('message', (e) => {
+    let msg;
+    try { msg = JSON.parse(String(e.data)); } catch { return; }
+    send(msg);
+  });
+  ws.addEventListener('close', (e) => {
+    send({ type: 'upstream-closed', code: e.code });
+    clearInterval(keepAlive);
+    if (viewers.get(adminHash) === entry) viewers.delete(adminHash);
+    if (!res.writableEnded) res.end();
+  });
+  ws.addEventListener('error', () => { /* o evento close vem em seguida */ });
+  res.on('close', () => {
+    clearInterval(keepAlive);
+    if (viewers.get(adminHash) === entry) viewers.delete(adminHash);
+    try { ws.close(); } catch { /* ignore */ }
+  });
+}
+
 // Lista pública de transmissões ao vivo (sem token). Casa a transmissão pelo id da sessão ou do canal gerenciado.
 // Traz o usuário (username) e o preview_url (HLS ao vivo). Falhas viram null.
 async function openvibePublicLive(sessionId, managedStreamId) {
@@ -538,6 +592,25 @@ export async function createApp(options = {}) {
         found: found.url,
         fields: found.fields,
       });
+    }
+
+    // Visualização ao vivo (WebRTC via SFU da OpenVibe). O navegador não fala com a OpenVibe diretamente:
+    // este servidor abre o WebSocket de viewer com a chave da placa, repassa as mensagens por SSE e aceita
+    // do navegador somente os tipos de sinalização do protocolo.
+    if (sub === 'view' && parts[4] === 'events' && method === 'GET') {
+      const plate = normalizePlate(parts[3] || '');
+      if (!plate) throw httpError(400, 'Placa inválida');
+      return openViewerStream(db, session.tokenHash, plate, req, res);
+    }
+    if (sub === 'view' && parts[4] === 'send' && method === 'POST') {
+      const plate = normalizePlate(parts[3] || '');
+      const v = viewers.get(session.tokenHash);
+      if (!v || v.plate !== plate) throw httpError(409, 'Sem visualização ativa para esta placa');
+      const body = await readJson(req, 65536);
+      if (!VIEW_OUT_TYPES.has(body.type)) throw httpError(400, 'Mensagem não permitida');
+      if (v.ws.readyState !== 1) throw httpError(409, 'Conexão com a OpenVibe fechada');
+      v.ws.send(JSON.stringify(body));
+      return sendJson(res, 200, { ok: true });
     }
 
     if (sub === 'vehicles') {
