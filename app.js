@@ -1324,6 +1324,10 @@ function updateCamAvailability() {
   const available = !!state.activeTrip || live;
   el.camBtn?.classList.toggle('hidden', !available);
   if (!available && el.camWindow && !el.camWindow.classList.contains('hidden')) closeCamWindow();
+  // Dados de telemetria só existem com um trajeto em andamento (o histórico mostra os trajetos já feitos).
+  const hasTrip = !!state.activeTrip;
+  el.dataPanelBtn?.classList.toggle('hidden', !hasTrip);
+  if (!hasTrip && el.dataPanel && !el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
 }
 
 function updateWhipUI() {
