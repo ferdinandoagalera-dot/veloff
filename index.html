@@ -24,15 +24,14 @@
     <span class="brand-mark" aria-hidden="true">◢</span>
     <span class="brand-name">VELOFF</span>
     <span class="brand-tag">GPS HUD</span>
+    <span class="brand-note">
+      <span>Velocidade, trajetos e voz <b>funcionam offline</b></span>
+      <span>SQLite no servidor · TXT e IndexedDB no aparelho</span>
+    </span>
   </div>
-  <div class="top-actions">
+  <div class="top-status">
     <span id="netPill" class="pill pill-off">OFFLINE</span>
     <button id="installBtn" class="icon-btn hidden" type="button" title="Instalar aplicativo" aria-label="Instalar aplicativo">⤓</button>
-    <button id="dataPanelBtn" class="icon-btn" type="button" title="Mostrar/esconder dados" aria-label="Alternar painel de dados" aria-pressed="false">▤</button>
-    <button id="camBtn" class="icon-btn" type="button" title="Prévia da câmera" aria-label="Prévia da câmera">📷</button>
-    <button id="historyBtn" class="menu-btn" type="button" title="Trajetos registrados">Trajetos</button>
-    <button id="settingsBtn" class="icon-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false">⚙</button>
-    <button id="fullscreenBtn" class="icon-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia">⛶</button>
   </div>
 </header>
 
@@ -63,6 +62,12 @@
         <input id="dailyGoalInput" type="number" min="0" max="1000" step="5" inputmode="numeric">
       </label>
       <label class="check-row"><input id="dataPanelOpenCheck" type="checkbox"><span>Abrir o painel de dados ao iniciar</span></label>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-title">Aparência</div>
+      <div class="field-hint">Fontes do número e modelos de velocímetro ficam no menu de aparência, no canto inferior direito.</div>
+      <button id="openAppearanceFromSettingsBtn" class="mini-btn" type="button">Abrir fontes e galerias</button>
     </div>
 
     <div class="settings-group">
@@ -131,7 +136,7 @@
 <main class="hud" id="hud">
   <section class="speed-stage" id="speedStage" aria-label="Velocímetro">
     <div class="hud-status">
-      <div id="gpsPill" class="pill pill-idle"><span class="dot"></span><span id="gpsPillText">Buscando GPS…</span></div>
+      <button id="gpsPill" class="pill pill-btn pill-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="dot"></span><span id="gpsPillText">Buscando GPS…</span></button>
       <div id="cityPill" class="pill pill-city hidden">—</div>
       <button id="syncPill" class="pill pill-sync hidden" type="button" title="Estado da sincronização">—</button>
       <div class="compass-box">
@@ -150,6 +155,25 @@
           <circle cx="40" cy="40" r="3" class="c-hub"/>
         </svg>
         <span id="headingText" class="heading-text">—°</span>
+      </div>
+    </div>
+
+    <div class="hud-bars">
+      <div id="goalRail" class="goal-rail" role="img" aria-label="Meta diária">
+        <span class="goal-icon" aria-hidden="true">🎯</span>
+        <span class="rail-name">Meta</span>
+        <div class="goal-track"><div class="goal-fill" id="goalFill"></div></div>
+        <span class="goal-value" id="goalValue">0%</span>
+        <span class="goal-km" id="goalKm">0 km</span>
+      </div>
+      <div id="visibilityRail" class="visibility-rail" role="slider" tabindex="0" aria-label="Visibilidade do velocímetro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-orientation="horizontal">
+        <span class="vis-icon" aria-hidden="true">☀</span>
+        <span class="rail-name">Brilho</span>
+        <div class="vis-track" id="visTrack">
+          <div class="vis-fill" id="visFill"></div>
+          <div class="vis-thumb" id="visThumb"></div>
+        </div>
+        <span class="vis-value" id="visValue">55</span>
       </div>
     </div>
 
@@ -174,15 +198,23 @@
           <g id="gaugeTicks"></g>
           <circle class="gauge-track" cx="160" cy="160" r="112" pathLength="100" transform="rotate(135 160 160)"/>
           <circle id="gaugeProgress" class="gauge-progress" cx="160" cy="160" r="112" pathLength="100" transform="rotate(135 160 160)"/>
-          <g id="peakMarker" class="gauge-peak is-hidden" transform="translate(160 160)">
-            <circle r="10" class="peak-halo"/>
-            <circle r="5.5" class="peak-dot"/>
+          <g id="gaugeNeedle" class="gauge-needle" transform="rotate(-135 160 160)">
+            <line x1="160" y1="172" x2="160" y2="48"/>
           </g>
-          <circle id="gaugeTip" class="gauge-tip" cx="160" cy="160" r="5.5"/>
+          <circle class="gauge-hub" cx="160" cy="160" r="9"/>
+          <circle class="gauge-hub-core" cx="160" cy="160" r="3.5"/>
+          <g id="peakMarker" class="gauge-peak is-hidden" transform="translate(160 160)">
+            <circle r="8" class="peak-halo"/>
+            <circle r="4" class="peak-dot"/>
+          </g>
+          <circle id="gaugeTip" class="gauge-tip" cx="160" cy="160" r="4"/>
         </svg>
 
         <span class="gauge-center">
-          <span id="speedValue" class="speed-value">0</span>
+          <span id="speedValue" class="speed-value" data-digits="1">0</span>
+        </span>
+
+        <span class="speed-meta">
           <span class="speed-unit">km/h</span>
           <span class="speed-sub"><span id="speedMs">0,0</span> m/s</span>
           <span class="peak-chip">MÁX <span id="peakBadge">0</span> km/h</span>
@@ -210,80 +242,85 @@
     <div id="hudHint" class="hud-hint">Toque na velocidade para iniciar um trajeto</div>
     <div id="audioBanner" class="audio-banner hidden" role="status" aria-live="polite"></div>
   </section>
+</main>
 
-  <section id="dataPanel" class="data-panel hidden" aria-label="Dados do trajeto">
-    <div class="stats-grid">
-      <div class="stat">
-        <div class="stat-label">Tempo total</div>
-        <div class="stat-value"><span id="statTimeVal">00:00:00</span></div>
+<div id="dataPanel" class="data-modal hidden" role="dialog" aria-modal="true" aria-labelledby="dataModalTitle">
+  <section class="data-sheet" role="document">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head data-sheet-head">
+      <div>
+        <div class="sheet-kicker">TELEMETRIA</div>
+        <h2 id="dataModalTitle">Dados do trajeto</h2>
       </div>
-      <div class="stat">
-        <div class="stat-label">Distância</div>
-        <div class="stat-value"><span id="statDistVal">0</span> <span id="statDistUnit" class="stat-unit">m</span></div>
-      </div>
-      <div class="stat stat-lime">
-        <div class="stat-label">Velocidade média</div>
-        <div class="stat-value"><span id="statAvgVal">0,0</span> <span class="stat-unit">km/h</span></div>
-      </div>
-      <div class="stat stat-lime">
-        <div class="stat-label">Média em movimento</div>
-        <div class="stat-value"><span id="statAvgMoveVal">0,0</span> <span class="stat-unit">km/h</span></div>
-      </div>
-      <div class="stat stat-magenta">
-        <div class="stat-label">Velocidade máxima</div>
-        <div class="stat-value"><span id="statMaxVal">0,0</span> <span class="stat-unit">km/h</span></div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Tempo em movimento</div>
-        <div class="stat-value"><span id="statMovingVal">00:00:00</span></div>
-      </div>
-      <div class="stat stat-cyan">
-        <div class="stat-label">Altitude atual</div>
-        <div class="stat-value"><span id="statAltVal">—</span> <span class="stat-unit">m</span></div>
-      </div>
-      <div class="stat stat-cyan">
-        <div class="stat-label">Precisão GPS</div>
-        <div class="stat-value">±<span id="statAccVal">—</span> <span class="stat-unit">m</span></div>
-      </div>
+      <button id="dataCloseBtn" class="icon-btn sheet-close" type="button" aria-label="Fechar dados">✕</button>
     </div>
-
-    <div class="card telemetry-card">
-      <div class="card-title"><span>TELEMETRIA</span><span class="dim">últimos 60 s</span></div>
-      <canvas id="spark" class="spark"></canvas>
-      <div class="elev-line">
-        <span>SUBIDA <b class="lime" id="elevUp">+0 m</b></span>
-        <span>DESCIDA <b class="orange" id="elevDown">−0 m</b></span>
-        <span>ALT. MÁX <b id="elevMax">—</b></span>
-        <span>ALT. MÍN <b id="elevMin">—</b></span>
+    <div class="sheet-body data-sheet-body">
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-label">Tempo total</div>
+          <div class="stat-value"><span id="statTimeVal">00:00:00</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Distância</div>
+          <div class="stat-value"><span id="statDistVal">0</span> <span id="statDistUnit" class="stat-unit">m</span></div>
+        </div>
+        <div class="stat stat-lime">
+          <div class="stat-label">Velocidade média</div>
+          <div class="stat-value"><span id="statAvgVal">0,0</span> <span class="stat-unit">km/h</span></div>
+        </div>
+        <div class="stat stat-lime">
+          <div class="stat-label">Média em movimento</div>
+          <div class="stat-value"><span id="statAvgMoveVal">0,0</span> <span class="stat-unit">km/h</span></div>
+        </div>
+        <div class="stat stat-magenta">
+          <div class="stat-label">Velocidade máxima</div>
+          <div class="stat-value"><span id="statMaxVal">0,0</span> <span class="stat-unit">km/h</span></div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Tempo em movimento</div>
+          <div class="stat-value"><span id="statMovingVal">00:00:00</span></div>
+        </div>
+        <div class="stat stat-cyan">
+          <div class="stat-label">Altitude atual</div>
+          <div class="stat-value"><span id="statAltVal">—</span> <span class="stat-unit">m</span></div>
+        </div>
+        <div class="stat stat-cyan">
+          <div class="stat-label">Precisão GPS</div>
+          <div class="stat-value">±<span id="statAccVal">—</span> <span class="stat-unit">m</span></div>
+        </div>
       </div>
-    </div>
 
-    <div class="card record-card" id="recordCard">
-      <div class="card-title"><span>RECORDE DE VELOCIDADE</span><span id="recordSpeed" class="accent-magenta">— km/h</span></div>
-      <div id="recordInfo" class="record-info">Ainda sem recorde registrado.</div>
-      <div class="record-actions">
-        <button id="copyRecordBtn" class="mini-btn" type="button">⧉ Copiar coordenadas</button>
-        <a id="mapRecordLink" class="mini-btn" target="_blank" rel="noopener">◎ Abrir no mapa</a>
+      <div class="card telemetry-card">
+        <div class="card-title"><span>TELEMETRIA</span><span class="dim">últimos 60 s</span></div>
+        <canvas id="spark" class="spark"></canvas>
+        <div class="elev-line">
+          <span>SUBIDA <b class="lime" id="elevUp">+0 m</b></span>
+          <span>DESCIDA <b class="orange" id="elevDown">−0 m</b></span>
+          <span>ALT. MÁX <b id="elevMax">—</b></span>
+          <span>ALT. MÍN <b id="elevMin">—</b></span>
+        </div>
       </div>
-    </div>
 
-    <div class="card route-card">
-      <div class="card-title"><span>TRAJETO</span><span id="routePoints" class="dim">0 pts</span></div>
-      <canvas id="route" class="route-canvas"></canvas>
-      <div class="route-legend">
-        <span><i class="lg lg-start"></i>início</span>
-        <span><i class="lg lg-now"></i>agora</span>
-        <span><i class="lg lg-max"></i>recorde</span>
+      <div class="card record-card" id="recordCard">
+        <div class="card-title"><span>RECORDE DE VELOCIDADE</span><span id="recordSpeed" class="accent-magenta">— km/h</span></div>
+        <div id="recordInfo" class="record-info">Ainda sem recorde registrado.</div>
+        <div class="record-actions">
+          <button id="copyRecordBtn" class="mini-btn" type="button">⧉ Copiar coordenadas</button>
+          <a id="mapRecordLink" class="mini-btn" target="_blank" rel="noopener">◎ Abrir no mapa</a>
+        </div>
+      </div>
+
+      <div class="card route-card">
+        <div class="card-title"><span>TRAJETO</span><span id="routePoints" class="dim">0 pts</span></div>
+        <canvas id="route" class="route-canvas"></canvas>
+        <div class="route-legend">
+          <span><i class="lg lg-start"></i>início</span>
+          <span><i class="lg lg-now"></i>agora</span>
+          <span><i class="lg lg-max"></i>recorde</span>
+        </div>
       </div>
     </div>
   </section>
-</main>
-
-<div id="goalRail" class="goal-rail" role="img" aria-label="Meta diária">
-  <span class="goal-icon" aria-hidden="true">🎯</span>
-  <div class="goal-track"><div class="goal-fill" id="goalFill"></div></div>
-  <span class="goal-value" id="goalValue">0%</span>
-  <span class="goal-km" id="goalKm">0 km</span>
 </div>
 
 <div id="camWindow" class="cam-window hidden" role="dialog" aria-label="Prévia da câmera">
@@ -326,13 +363,21 @@
   </div>
 </div>
 
-<div id="visibilityRail" class="visibility-rail" role="slider" tabindex="0" aria-label="Visibilidade do velocímetro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-orientation="vertical">
-  <span class="vis-icon" aria-hidden="true">☀</span>
-  <div class="vis-track" id="visTrack">
-    <div class="vis-fill" id="visFill"></div>
-    <div class="vis-thumb" id="visThumb"></div>
+</div>
+
+<div id="checklistModal" class="checklist-modal hidden" role="dialog" aria-modal="true" aria-labelledby="checklistModalTitle" aria-describedby="checklistModalSub">
+  <div id="checklistCard" class="checklist-card">
+    <button id="checklistCloseBtn" class="icon-btn checklist-close" type="button" aria-label="Fechar aviso">✕</button>
+    <div class="checklist-kicker">ANTES DE PARTIR</div>
+    <h2 id="checklistModalTitle" class="checklist-title">Atenção,<br><span class="checklist-title-accent">motorista!</span></h2>
+    <p id="checklistModalSub" class="checklist-sub">Confira os itens com calma. O VELOFF acompanha cada passo.</p>
+    <div class="checklist-progress" aria-hidden="true"><div id="checklistProgressBar" class="checklist-progress-bar"></div></div>
+    <div id="checklistSteps" class="checklist-steps" aria-live="polite"></div>
+    <div class="checklist-footer">
+      <span id="checklistStatus" class="checklist-status">Atenção, motorista!</span>
+      <button id="checklistDoneBtn" class="btn btn-primary btn-wide checklist-done hidden" type="button">PODE SEGUIR</button>
+    </div>
   </div>
-  <span class="vis-value" id="visValue">55</span>
 </div>
 
 <div id="overlay" class="overlay hidden"></div>
@@ -368,11 +413,6 @@
       <span>Compartilhar trajeto ao vivo (link secreto com mapa e replay)</span>
     </label>
 
-    <div class="preview-box">
-      <div class="preview-title">Checklist e lembretes desta viagem</div>
-      <div id="startChecklistPreview" class="preview-text"></div>
-      <button id="editDefaultsBtn" class="link-btn" type="button">Editar padrões</button>
-    </div>
     <div id="startError" class="form-error hidden"></div>
   </div>
   <div class="sheet-actions">
@@ -438,6 +478,33 @@
   </div>
 </section>
 
+<section id="appearanceSheet" class="sheet appearance-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="appearanceTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">APARÊNCIA</div>
+      <h2 id="appearanceTitle">Fonte e velocímetro</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body appearance-body">
+    <div class="appearance-block">
+      <div class="appearance-label">Fonte do número</div>
+      <div class="font-picker" data-font-picker role="group" aria-label="Fonte do velocímetro">
+        <button class="font-pick" type="button" data-font-choice="digital" aria-pressed="true" title="Digital (padrão)"><span class="font-sample">88</span><span class="font-name">Digital</span></button>
+        <button class="font-pick" type="button" data-font-choice="birch" aria-pressed="false" title="Birch — condensada estilo velocímetro antigo"><span class="font-sample">88</span><span class="font-name">Birch</span></button>
+        <button class="font-pick" type="button" data-font-choice="rockwell" aria-pressed="false" title="Rockwell — serifa reta condensada"><span class="font-sample">88</span><span class="font-name">Rockwell</span></button>
+        <button class="font-pick" type="button" data-font-choice="classica" aria-pressed="false" title="Clássica — estilo painel antigo"><span class="font-sample">88</span><span class="font-name">Clássica</span></button>
+        <button class="font-pick" type="button" data-font-choice="slab" aria-pressed="false" title="Pesada — slab serif larga"><span class="font-sample">88</span><span class="font-name">Pesada</span></button>
+      </div>
+    </div>
+    <div class="appearance-block">
+      <div class="appearance-label">Modelo do velocímetro</div>
+      <div id="gaugeGallery" class="gauge-gallery" role="group" aria-label="Modelos de velocímetro"></div>
+    </div>
+  </div>
+</section>
+
 <section id="historyPanel" class="panel-screen hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
   <header class="panel-head">
     <button id="historyBackBtn" class="icon-btn" type="button" aria-label="Voltar">←</button>
@@ -447,10 +514,47 @@
   <div id="historyBody" class="history-body"></div>
 </section>
 
-<footer class="foot">
-  <span>VELOFF · velocidade, trajetos e voz funcionam offline</span>
-  <span class="foot-dim">SQLite no servidor · TXT e IndexedDB no aparelho</span>
-</footer>
+<nav class="function-bar" aria-label="Funções do aplicativo">
+  <button id="dataPanelBtn" class="func-btn" type="button" title="Mostrar/esconder dados" aria-label="Alternar painel de dados" aria-pressed="false"><span class="func-ico" aria-hidden="true">▤</span><span class="func-label">Dados</span></button>
+  <button id="camBtn" class="func-btn" type="button" title="Prévia da câmera" aria-label="Prévia da câmera"><span class="func-ico" aria-hidden="true">📷</span><span class="func-label">Câmera</span></button>
+  <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
+  <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
+  <button id="fullscreenBtn" class="func-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia"><span class="func-ico" aria-hidden="true">⛶</span><span class="func-label">Tela</span></button>
+</nav>
+<div class="speed-test" id="speedTest" title="Digite uma velocidade para simular no velocímetro (0 a 999 km/h)">
+  <span class="speed-test-label">Teste</span>
+  <input id="speedTestInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="0" autocomplete="off" aria-label="Velocidade de teste em km/h">
+  <span class="speed-test-unit">km/h</span>
+  <button id="speedTestClear" class="speed-test-clear hidden" type="button" aria-label="Limpar velocidade de teste">✕</button>
+</div>
+<button id="appearanceBtn" class="appearance-fab" type="button" aria-label="Abrir fontes e galerias de velocímetro" aria-haspopup="dialog" aria-expanded="false" title="Fontes e galerias de velocímetro"><span aria-hidden="true">Aa</span></button>
+
+<section id="geoSheet" class="sheet geo-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="geoTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">GPS E LOCALIZAÇÃO</div>
+      <h2 id="geoTitle">Localização</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body geo-body">
+    <div id="geoStatusBox" class="geo-status-box"></div>
+    <div class="geo-help-box">
+      <div class="geo-help-title">Se a localização estiver bloqueada</div>
+      <p>Depois que o navegador nega a permissão, o site não consegue abrir o pedido de novo. Libere manualmente:</p>
+      <ul class="geo-steps">
+        <li><b>Chrome / Edge no computador:</b> clique no ícone de cadeado ou ajustes ao lado do endereço → <b>Localização</b> → <b>Permitir</b> → recarregue a página.</li>
+        <li><b>Android (Chrome):</b> toque no cadeado ao lado do endereço → <b>Permissões</b> → <b>Localização</b> → <b>Permitir</b>. Se não aparecer, use <b>Configurações do site</b>.</li>
+        <li><b>iPhone / iPad (Safari):</b> toque em <b>Aa</b> ou <b>⋯</b> → <b>Ajustes do site</b> → <b>Localização</b> → <b>Permitir</b>.</li>
+      </ul>
+      <p id="geoSecureNote" class="geo-secure-note hidden">Este endereço não está em HTTPS (ou localhost), então o navegador bloqueia o GPS. Abra o VELOFF por um endereço HTTPS.</p>
+    </div>
+  </div>
+  <div class="sheet-actions">
+    <button id="geoRetryBtn" class="btn btn-primary" type="button">TENTAR NOVAMENTE</button>
+  </div>
+</section>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 

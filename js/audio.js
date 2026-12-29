@@ -5,6 +5,7 @@ export class AudioAlerts {
     this.queue = [];
     this.speaking = false;
     this.currentTimer = null;
+    this.token = 0;
     this.voice = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const load = () => this.pickVoice();
@@ -87,16 +88,24 @@ export class AudioAlerts {
     }
   }
 
-  speak(text, { volume = 1, rate = 1.05, interrupt = false } = {}) {
+  speak(text, { volume = 1, rate = 1.05, interrupt = false, onstart = null, onend = null } = {}) {
     if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       if (interrupt) {
+        this.token += 1;
         window.speechSynthesis.cancel();
         clearTimeout(this.currentTimer);
+        this.currentTimer = null;
         this.queue = [];
         this.speaking = false;
       }
-      this.queue.push({ text, volume: Math.max(0.05, Math.min(1, volume)), rate });
+      this.queue.push({
+        text,
+        volume: Math.max(0.05, Math.min(1, volume)),
+        rate,
+        onstart,
+        onend,
+      });
       this.next();
     } catch { /* ignore */ }
   }
@@ -107,17 +116,28 @@ export class AudioAlerts {
     try { synth = window.speechSynthesis; } catch { return; }
     if (!synth) return;
     const item = this.queue.shift();
+    const token = ++this.token;
     const utter = new SpeechSynthesisUtterance(item.text);
     utter.lang = 'pt-BR';
     utter.rate = item.rate;
     utter.volume = item.volume;
     utter.pitch = 1;
     if (this.voice) utter.voice = this.voice;
+    let timer = null;
+    let finished = false;
     const finish = () => {
-      clearTimeout(this.currentTimer);
-      this.currentTimer = null;
+      if (finished) return;
+      finished = true;
+      if (timer) clearTimeout(timer);
+      if (this.currentTimer === timer) this.currentTimer = null;
+      if (token !== this.token) return;
       this.speaking = false;
+      try { item.onend?.(); } catch { /* ignore */ }
       this.next();
+    };
+    utter.onstart = () => {
+      if (token !== this.token) return;
+      try { item.onstart?.(); } catch { /* ignore */ }
     };
     utter.onend = finish;
     utter.onerror = finish;
@@ -129,10 +149,12 @@ export class AudioAlerts {
       return;
     }
     const guardMs = Math.min(45000, Math.max(9000, item.text.length * 130));
-    this.currentTimer = setTimeout(finish, guardMs);
+    timer = setTimeout(finish, guardMs);
+    this.currentTimer = timer;
   }
 
   stopSpeech() {
+    this.token += 1;
     try {
       window.speechSynthesis?.cancel();
     } catch { /* ignore */ }

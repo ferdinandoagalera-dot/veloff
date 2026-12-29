@@ -1,0 +1,17 @@
+DirectoryIndex index.html
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /veloff/
+
+  # Nunca expor arquivos internos do backend/dados.
+  RewriteRule ^(server|data|test|node_modules)(/|$) - [R=404,L]
+  RewriteRule ^\. - [R=404,L]
+  RewriteRule ^(package\.json|package-lock\.json|server\.js|README\.md|\.env.*)$ - [R=404,L]
+
+  # API e páginas /live/<token> são atendidas pelo Node local (VELOFF na porta 8790).
+  RewriteRule ^api/(.*)$ http://127.0.0.1:8790/api/$1 [P,L,QSA]
+  RewriteRule ^live/?$ http://127.0.0.1:8790/live [P,L,QSA]
+  RewriteRule ^live/(.*)$ http://127.0.0.1:8790/live/$1 [P,L,QSA]
+</IfModule>

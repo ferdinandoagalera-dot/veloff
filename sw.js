@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v4';
+const CACHE = 'veloff-v13';
 const PRECACHE = [
   './',
   './index.html',
@@ -12,6 +12,10 @@ const PRECACHE = [
   './js/store.js',
   './js/api.js',
   './js/audio.js',
+  './fonts/oswald-700-latin.woff2',
+  './fonts/rokkitt-700-latin.woff2',
+  './fonts/graduate-400-latin.woff2',
+  './fonts/alfa-slab-one-400-latin.woff2',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/leaflet/images/layers.png',
@@ -44,7 +48,7 @@ self.addEventListener('activate', (event) => {
 });
 
 function isLivePage(pathname) {
-  return /^\/live\/[^/]+\/?$/.test(pathname) || pathname === '/live.html';
+  return /^(\/veloff)?\/live\/[^/]+\/?$/.test(pathname) || pathname === '/live.html' || pathname === '/veloff/live.html';
 }
 
 self.addEventListener('fetch', (event) => {
@@ -53,7 +57,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/veloff/api/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

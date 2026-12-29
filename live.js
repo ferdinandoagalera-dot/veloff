@@ -1,7 +1,9 @@
 import { fmt1, fmtDistance, fmtEta, fmtDuration, fmtShortClock, fmtDateTimeShort } from './js/util.js';
 
 const $id = (id) => document.getElementById(id);
-const token = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '');
+const APP_BASE = location.pathname === '/veloff' || location.pathname.startsWith('/veloff/') ? '/veloff' : '';
+const pathParts = location.pathname.split('/').filter(Boolean);
+const token = decodeURIComponent(pathParts[pathParts.length - 1] || '');
 
 const el = {
   main: $id('liveMain'),
@@ -322,7 +324,7 @@ async function refresh(force = false) {
   }
   state.refreshAt = now;
   try {
-    const res = await fetch(`/api/live/${encodeURIComponent(token)}`, { cache: 'no-store' });
+    const res = await fetch(`${APP_BASE}/api/live/${encodeURIComponent(token)}`, { cache: 'no-store' });
     if (res.status === 404 || res.status === 410) {
       showError('Este link ao vivo não existe, expirou ou foi cancelado.');
       closeStream();
@@ -366,7 +368,7 @@ function closeStream() {
 function connectStream() {
   if (!('EventSource' in window) || !token) return;
   closeStream();
-  const es = new EventSource(`/api/live/${encodeURIComponent(token)}/stream`);
+  const es = new EventSource(`${APP_BASE}/api/live/${encodeURIComponent(token)}/stream`);
   state.eventSource = es;
   es.onopen = () => {
     state.sseConnected = true;

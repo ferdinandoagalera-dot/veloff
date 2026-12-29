@@ -4,4 +4,5 @@ data/
 *.sqlite-shm
 *.sqlite-wal
 .env
+.env.deploy
 .DS_Store

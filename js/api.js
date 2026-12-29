@@ -4,6 +4,7 @@ import {
 
 let devicePromise = null;
 let syncing = false;
+const APP_BASE = location.pathname === '/veloff' || location.pathname.startsWith('/veloff/') ? '/veloff' : '';
 
 function networkError(cause) {
   const err = new Error('Sem conexão com o servidor');
@@ -29,7 +30,7 @@ async function parseResponse(res) {
 export async function apiFetch(path, options = {}) {
   let res;
   try {
-    res = await fetch(path, options);
+    res = await fetch(`${APP_BASE}${path}`, options);
   } catch (err) {
     throw networkError(err);
   }

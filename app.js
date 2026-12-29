@@ -19,6 +19,7 @@ import { AudioAlerts } from './js/audio.js';
 const $id = (id) => document.getElementById(id);
 const audio = new AudioAlerts();
 const root = document.documentElement;
+const APP_BASE = location.pathname === '/veloff' || location.pathname.startsWith('/veloff/') ? '/veloff' : '';
 
 const el = {
   netPill: $id('netPill'),
@@ -40,12 +41,20 @@ const el = {
   gaugeWrap: $id('gaugeWrap'),
   gaugeTicks: $id('gaugeTicks'),
   gaugeProgress: $id('gaugeProgress'),
+  gaugeNeedle: $id('gaugeNeedle'),
   gaugeTip: $id('gaugeTip'),
   peakMarker: $id('peakMarker'),
   compass: document.querySelector('.compass'),
   compassArrow: $id('compassArrow'),
   headingText: $id('headingText'),
+  speedTest: $id('speedTest'),
+  speedTestInput: $id('speedTestInput'),
+  speedTestClear: $id('speedTestClear'),
+  geoStatusBox: $id('geoStatusBox'),
+  geoSecureNote: $id('geoSecureNote'),
+  geoRetryBtn: $id('geoRetryBtn'),
   dataPanel: $id('dataPanel'),
+  dataCloseBtn: $id('dataCloseBtn'),
   statTimeVal: $id('statTimeVal'),
   statDistVal: $id('statDistVal'),
   statDistUnit: $id('statDistUnit'),
@@ -89,6 +98,9 @@ const el = {
   profileNameInput: $id('profileNameInput'),
   dailyGoalInput: $id('dailyGoalInput'),
   dataPanelOpenCheck: $id('dataPanelOpenCheck'),
+  gaugeGallery: $id('gaugeGallery'),
+  appearanceBtn: $id('appearanceBtn'),
+  openAppearanceFromSettingsBtn: $id('openAppearanceFromSettingsBtn'),
   gaugeMaxInput: $id('gaugeMaxInput'),
   band1Input: $id('band1Input'),
   band2Input: $id('band2Input'),
@@ -118,8 +130,6 @@ const el = {
   destResults: $id('destResults'),
   destSelected: $id('destSelected'),
   liveCheck: $id('liveCheck'),
-  startChecklistPreview: $id('startChecklistPreview'),
-  editDefaultsBtn: $id('editDefaultsBtn'),
   startError: $id('startError'),
   startTripBtn: $id('startTripBtn'),
   tripSheet: $id('tripSheet'),
@@ -143,6 +153,13 @@ const el = {
   alwaysRedCheck: $id('alwaysRedCheck'),
   checklistEditor: $id('checklistEditor'),
   addChecklistBtn: $id('addChecklistBtn'),
+  checklistModal: $id('checklistModal'),
+  checklistCard: $id('checklistCard'),
+  checklistCloseBtn: $id('checklistCloseBtn'),
+  checklistSteps: $id('checklistSteps'),
+  checklistProgressBar: $id('checklistProgressBar'),
+  checklistStatus: $id('checklistStatus'),
+  checklistDoneBtn: $id('checklistDoneBtn'),
   reminderEditor: $id('reminderEditor'),
   addReminderBtn: $id('addReminderBtn'),
   liveDefaultCheck: $id('liveDefaultCheck'),
@@ -172,9 +189,44 @@ const DEFAULT_REMINDERS = [
   { id: 'agua', label: 'Beber água', afterMin: 60, repeatMin: 60 },
   { id: 'pausa', label: 'Fazer uma pausa', afterMin: 120, repeatMin: 0 },
 ];
+const SPEED_FONT_IDS = ['digital', 'birch', 'rockwell', 'classica', 'slab'];
+const GAUGE_STYLES = {
+  neon: {
+    name: 'Neon', desc: 'Padrão atual',
+    step: 10, major: 50, label: 50,
+    baseColor: '#00f5ff', baseGlow: 'rgba(0, 245, 255, 0.55)',
+  },
+  classic: {
+    name: 'Clássico', desc: 'Analógico branco',
+    step: 5, major: 20, label: 20,
+    baseColor: '#f5f7ff', baseGlow: 'rgba(255, 255, 255, 0.35)',
+  },
+  sport: {
+    name: 'Esportivo', desc: 'Vermelho racing',
+    step: 10, major: 20, label: 20,
+    baseColor: '#fff1f1', baseGlow: 'rgba(255, 80, 80, 0.5)',
+  },
+  vintage: {
+    name: 'Vintage', desc: 'Âmbar retrô',
+    step: 5, major: 20, label: 20,
+    baseColor: '#ffd89a', baseGlow: 'rgba(255, 170, 60, 0.5)',
+  },
+  ocean: {
+    name: 'Azul', desc: 'Aço azul',
+    step: 10, major: 20, label: 20,
+    baseColor: '#cfeaff', baseGlow: 'rgba(90, 180, 255, 0.55)',
+  },
+  minimal: {
+    name: 'Minimal', desc: 'Clean branco',
+    step: 10, major: 20, label: 20,
+    baseColor: '#f7f9ff', baseGlow: 'rgba(255, 255, 255, 0.3)',
+  },
+};
 const DEFAULT_SETTINGS = {
   profileName: '',
   visibility: 55,
+  speedFont: 'digital',
+  gaugeStyle: 'neon',
   sound: true,
   voice: true,
   volume: 0.8,
@@ -231,6 +283,8 @@ function normalizeSettings(raw) {
   return {
     profileName: String(src.profileName || '').trim().slice(0, 60),
     visibility: num(Number(src.visibility), 55, 0, 100),
+    speedFont: SPEED_FONT_IDS.includes(src.speedFont) ? src.speedFont : 'digital',
+    gaugeStyle: GAUGE_STYLES[src.gaugeStyle] ? src.gaugeStyle : 'neon',
     sound: src.sound !== false,
     voice: src.voice !== false,
     volume: num(Number(src.volume), 0.8, 0, 1),
@@ -260,6 +314,9 @@ const state = {
     currentAcc: null,
   },
   overspeed: false,
+  testSpeed: null,
+  geoBlocked: false,
+  focusMode: false,
   lastOverspeedAlertAt: 0,
   maxSpeed: 0,
   maxPos: null,
@@ -319,6 +376,8 @@ let lastRecordToast = 0;
 let deferredPrompt = null;
 let startTripBusy = false;
 let activeSheetId = null;
+let checklistRun = 0;
+let checklistTimers = [];
 
 const toRad = (d) => (d * Math.PI) / 180;
 
@@ -354,8 +413,19 @@ function announce(text, { kind = 'alert', interrupt = false } = {}) {
 }
 
 function setGps(status, text) {
-  el.gpsPill.className = `pill pill-${status}`;
+  el.gpsPill.className = `pill pill-btn pill-${status}`;
   el.gpsPillText.textContent = text;
+  el.gpsPill.title = status === 'err' ? 'Localização com problema — toque para ver como resolver' : 'Estado do GPS — toque para detalhes';
+}
+
+function displaySpeedKmh() {
+  return state.testSpeed != null ? state.testSpeed : state.speed.smoothed;
+}
+
+function refreshSpeedDisplay() {
+  const kmh = displaySpeedKmh();
+  renderSpeed(kmh);
+  updateSpeedAppearance(kmh);
 }
 
 function updateNet() {
@@ -402,8 +472,8 @@ function tripAvg(trip) {
 
 function shareUrl(token) {
   if (!token) return '';
-  if (location.protocol === 'http:' || location.protocol === 'https:') return `${location.origin}/live/${token}`;
-  return `/live/${token}`;
+  if (location.protocol === 'http:' || location.protocol === 'https:') return `${location.origin}${APP_BASE}/live/${token}`;
+  return `${APP_BASE}/live/${token}`;
 }
 
 function shareIsActive(trip) {
@@ -418,8 +488,8 @@ function applyVisibility(value, persist = true) {
   const v = clamp(Number(value) || 0, 0, 100);
   root.style.setProperty('--vis-scale', (0.9 + (0.32 * v) / 100).toFixed(3));
   document.body.classList.toggle('sun-mode', v >= 72);
-  el.visFill.style.height = `${v}%`;
-  el.visThumb.style.bottom = `${v}%`;
+  el.visFill.style.width = `${v}%`;
+  el.visThumb.style.left = `${v}%`;
   el.visValue.textContent = String(Math.round(v));
   el.visibilityRail.setAttribute('aria-valuenow', String(Math.round(v)));
   state.settings.visibility = v;
@@ -447,9 +517,9 @@ const persistSettingsSoon = debounce(() => {
   saveSettingsLocal(state.settings);
 }, 250);
 
-function visibilityFromPointer(clientY) {
+function visibilityFromPointer(clientX) {
   const rect = el.visTrack.getBoundingClientRect();
-  const ratio = 1 - (clientY - rect.top) / Math.max(1, rect.height);
+  const ratio = (clientX - rect.left) / Math.max(1, rect.width);
   return clamp(ratio * 100, 0, 100);
 }
 
@@ -460,12 +530,12 @@ function bindVisibilityRail() {
     dragging = true;
     e.preventDefault();
     try { el.visibilityRail.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    applyVisibility(visibilityFromPointer(e.clientY));
+    applyVisibility(visibilityFromPointer(e.clientX));
   });
   el.visibilityRail.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     e.preventDefault();
-    applyVisibility(visibilityFromPointer(e.clientY));
+    applyVisibility(visibilityFromPointer(e.clientX));
   });
   const stop = () => { dragging = false; };
   el.visibilityRail.addEventListener('pointerup', stop);
@@ -484,16 +554,97 @@ function bindVisibilityRail() {
 
 /* ---------- Mostrador e aparência do velocímetro ---------- */
 
+function applySpeedFont(fontId) {
+  const id = SPEED_FONT_IDS.includes(fontId) ? fontId : 'digital';
+  root.dataset.speedFont = id;
+  document.querySelectorAll('[data-font-choice]').forEach((btn) => {
+    const active = btn.dataset.fontChoice === id;
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
 function gaugeMax() {
   return clamp(Number(state.settings.gaugeMax) || 200, 120, 400);
 }
 
+function currentGaugeStyle() {
+  return GAUGE_STYLES[state.settings.gaugeStyle] || GAUGE_STYLES.neon;
+}
+
+function applyGaugeStyle(styleId) {
+  const id = GAUGE_STYLES[styleId] ? styleId : 'neon';
+  root.dataset.gaugeStyle = id;
+  document.querySelectorAll('[data-gauge-choice]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.gaugeChoice === id ? 'true' : 'false');
+  });
+}
+
+function miniGaugeSvg(styleId) {
+  const style = GAUGE_STYLES[styleId];
+  const max = 200;
+  const cx = 60;
+  const cy = 60;
+  const rArc = 42;
+  const parts = [];
+  for (let i = 0; i * style.step <= max; i += 1) {
+    const v = Math.min(max, i * style.step);
+    const major = v % style.major === 0;
+    const ang = toRad(135 + (270 * v) / max);
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const rOuter = major ? 51 : 48;
+    const rInner = 44;
+    parts.push(`<line class="tick-line${major ? ' major' : ''}" x1="${(cx + cos * rOuter).toFixed(2)}" y1="${(cy + sin * rOuter).toFixed(2)}" x2="${(cx + cos * rInner).toFixed(2)}" y2="${(cy + sin * rInner).toFixed(2)}"/>`);
+    if (v === max) break;
+  }
+  const frac = 0.58;
+  const ang = toRad(135 + 270 * frac);
+  const needleDeg = 270 * frac - 135;
+  return `<svg class="gauge-mini" viewBox="0 0 120 120" data-gauge-style="${styleId}" aria-hidden="true">
+    <defs>
+      <linearGradient id="miniArc-${styleId}" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#00f5ff"/><stop offset="55%" stop-color="#7b5cff"/><stop offset="100%" stop-color="#ff2bd6"/>
+      </linearGradient>
+    </defs>
+    ${parts.join('')}
+    <circle class="gauge-track" cx="${cx}" cy="${cy}" r="${rArc}" pathLength="100" transform="rotate(135 ${cx} ${cy})"/>
+    <circle class="gauge-progress" cx="${cx}" cy="${cy}" r="${rArc}" pathLength="100" transform="rotate(135 ${cx} ${cy})" style="stroke-dasharray:75 100;stroke-dashoffset:${(75 * (1 - frac)).toFixed(2)}"/>
+    <g class="gauge-needle" transform="rotate(${needleDeg} ${cx} ${cy})"><line x1="${cx}" y1="${cy + 9}" x2="${cx}" y2="${cy - 33}"/></g>
+    <circle class="gauge-hub" cx="${cx}" cy="${cy}" r="5.5"/>
+    <circle class="gauge-hub-core" cx="${cx}" cy="${cy}" r="2.2"/>
+    <circle class="gauge-tip" cx="${(cx + Math.cos(ang) * rArc).toFixed(2)}" cy="${(cy + Math.sin(ang) * rArc).toFixed(2)}" r="2.4"/>
+    <text class="gauge-mini-num" x="${cx}" y="${cy + 18}" text-anchor="middle">88</text>
+  </svg>`;
+}
+
+function renderGaugeGallery() {
+  if (!el.gaugeGallery) return;
+  el.gaugeGallery.innerHTML = Object.entries(GAUGE_STYLES).map(([id, style]) => `
+    <button class="gauge-option" type="button" data-gauge-choice="${id}" aria-pressed="false" title="${style.name} — ${style.desc}">
+      ${miniGaugeSvg(id)}
+      <span class="gauge-option-name">${style.name}</span>
+      <span class="gauge-option-desc">${style.desc}</span>
+    </button>
+  `).join('');
+}
+
+function selectGaugeStyle(styleId) {
+  const id = GAUGE_STYLES[styleId] ? styleId : 'neon';
+  state.settings.gaugeStyle = id;
+  applyGaugeStyle(id);
+  buildTicks();
+  refreshSpeedDisplay();
+  updatePeakMarker();
+  saveSettingsLocal(state.settings);
+}
+
 function buildTicks() {
   const max = gaugeMax();
+  const style = currentGaugeStyle();
   const frag = document.createDocumentFragment();
   el.gaugeTicks.replaceChildren();
   const drawTick = (v) => {
-    const major = v % 50 === 0;
+    const major = v % style.major === 0;
     const ang = toRad(135 + (270 * v) / max);
     const cos = Math.cos(ang);
     const sin = Math.sin(ang);
@@ -506,7 +657,7 @@ function buildTicks() {
     line.setAttribute('y2', (CY + sin * rInner).toFixed(2));
     line.setAttribute('class', `tick-line${major ? ' major' : ''}`);
     frag.appendChild(line);
-    if (major && v > 0 && v < max) {
+    if (v % style.label === 0 && v > 0 && v < max) {
       const text = document.createElementNS(SVG_NS, 'text');
       text.setAttribute('x', (CX + cos * 142).toFixed(2));
       text.setAttribute('y', (CY + sin * 142).toFixed(2));
@@ -515,8 +666,11 @@ function buildTicks() {
       frag.appendChild(text);
     }
   };
-  for (let v = 0; v <= max; v += 10) drawTick(v);
-  if (max % 10) drawTick(max);
+  for (let i = 0; i * style.step <= max + 1e-6; i += 1) {
+    const v = Math.min(max, i * style.step);
+    drawTick(v);
+    if (v >= max) break;
+  }
   el.gaugeTicks.appendChild(frag);
 }
 
@@ -527,8 +681,9 @@ function updateSpeedAppearance(speed) {
   else if (limit <= 0 || speed < limit - 5) state.overspeed = false;
 
   const red = state.overspeed || state.settings.alwaysRed;
-  let color = '#00f5ff';
-  let glow = 'rgba(0, 245, 255, 0.55)';
+  const style = currentGaugeStyle();
+  let color = style.baseColor;
+  let glow = style.baseGlow;
   if (red) {
     color = '#ff2f43';
     glow = 'rgba(255, 47, 67, 0.5)';
@@ -546,7 +701,9 @@ function updateSpeedAppearance(speed) {
 
 function renderSpeed(kmh) {
   const safe = clampNum(kmh);
-  el.speedValue.textContent = String(Math.round(safe));
+  const text = String(Math.round(safe));
+  el.speedValue.textContent = text;
+  el.speedValue.dataset.digits = String(Math.min(text.length, 4));
   if (el.speedMs) el.speedMs.textContent = fmt1(safe / 3.6);
   if (!el.gaugeProgress) return;
   const max = gaugeMax();
@@ -558,6 +715,9 @@ function renderSpeed(kmh) {
   el.gaugeTip.setAttribute('cx', tipX.toFixed(2));
   el.gaugeTip.setAttribute('cy', tipY.toFixed(2));
   el.gaugeTip.style.opacity = safe > 0.6 ? '1' : '0';
+  if (el.gaugeNeedle) {
+    el.gaugeNeedle.setAttribute('transform', `rotate(${(270 * frac - 135).toFixed(2)} 160 160)`);
+  }
 }
 
 function updatePeakMarker() {
@@ -984,8 +1144,14 @@ function updateDataPanel() {
 
 function applyDataPanelOpen(open, persist = true) {
   const on = !!open;
+  if (on) {
+    closeSheets();
+    closeConfigPanel();
+    if (!el.historyPanel.classList.contains('hidden')) hideHistoryPanel();
+  }
   el.dataPanel.classList.toggle('hidden', !on);
   el.dataPanelBtn.setAttribute('aria-pressed', String(on));
+  document.body.classList.toggle('data-modal-open', on);
   if (on) {
     updateDataPanel();
     drawSpark();
@@ -1043,7 +1209,7 @@ function renderGoalRail() {
   el.goalRail.classList.remove('hidden');
   const km = kmToday();
   const pct = clamp((km / 1000 / goalKm) * 100, 0, 100);
-  el.goalFill.style.height = `${pct.toFixed(1)}%`;
+  el.goalFill.style.width = `${pct.toFixed(1)}%`;
   el.goalValue.textContent = `${Math.round(pct)}%`;
   el.goalKm.textContent = `${fmt1(km / 1000)}/${goalKm} km`;
   el.goalRail.setAttribute('aria-label', `Meta diária: ${Math.round(pct)}% de ${goalKm} km`);
@@ -1101,6 +1267,7 @@ async function startCamera() {
 
 function openCamWindow() {
   el.camWindow.classList.remove('hidden');
+  el.camBtn.setAttribute('aria-expanded', 'true');
   startCamera();
 }
 
@@ -1109,6 +1276,7 @@ function closeCamWindow() {
   stopCamera();
   el.camWindow.classList.add('hidden');
   el.camServices.classList.add('hidden');
+  el.camBtn.setAttribute('aria-expanded', 'false');
 }
 
 /* ---------- Transmissão direta via WHIP (OpenVibe.Live) ---------- */
@@ -1430,34 +1598,150 @@ async function stopWhipBroadcast(reason = '', keepStatus = false) {
 
 /* ---------- Sheets ---------- */
 
+function syncAppearanceButton() {
+  if (!el.appearanceBtn) return;
+  const open = activeSheetId === 'appearanceSheet';
+  el.appearanceBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  el.appearanceBtn.classList.toggle('is-open', open);
+}
+
 function openSheet(id) {
   closeSheets();
+  if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
   activeSheetId = id;
   el.overlay.classList.remove('hidden');
   const sheet = $id(id);
   if (sheet) sheet.classList.remove('hidden');
+  syncAppearanceButton();
 }
 
 function closeSheets() {
   activeSheetId = null;
   el.overlay.classList.add('hidden');
   for (const sheet of document.querySelectorAll('.sheet')) sheet.classList.add('hidden');
+  syncAppearanceButton();
 }
 
-function renderStartPreview() {
-  const chk = state.settings.checklist;
-  const rem = state.settings.reminders;
-  const lines = [];
-  lines.push(chk.length ? `Checklist: ${chk.map((c) => c.label).join('; ')}.` : 'Checklist: nenhum item configurado.');
-  if (rem.length) {
-    lines.push('Lembretes: ' + rem.map((r) => {
-      const repeat = r.repeatMin > 0 ? `, repetir a cada ${r.repeatMin} min` : '';
-      return `${r.label} após ${r.afterMin} min${repeat}`;
-    }).join('; ') + '.');
+/* ---------- Atenção, motorista! ---------- */
+
+function clearChecklistTimers() {
+  for (const timer of checklistTimers) clearTimeout(timer);
+  checklistTimers = [];
+}
+
+function closeChecklistModal() {
+  checklistRun += 1;
+  clearChecklistTimers();
+  if (!el.checklistModal.classList.contains('hidden')) audio.stopSpeech();
+  el.checklistModal.classList.add('hidden');
+  document.body.classList.remove('checklist-open');
+  el.checklistSteps.replaceChildren();
+  el.checklistProgressBar.style.width = '0%';
+  el.checklistDoneBtn.classList.add('hidden');
+  el.checklistCard.classList.remove('is-complete');
+  el.checklistStatus.textContent = '';
+}
+
+function runChecklistModal(items) {
+  closeChecklistModal();
+  const labels = (items || []).map((label) => String(label || '').trim()).filter(Boolean);
+  if (!labels.length) return false;
+
+  const run = ++checklistRun;
+  const total = labels.length;
+  const rows = labels.map((label, i) => {
+    const row = document.createElement('div');
+    row.className = 'checklist-step pending';
+    const num = document.createElement('span');
+    num.className = 'checklist-step-num';
+    num.textContent = String(i + 1);
+    const text = document.createElement('span');
+    text.className = 'checklist-step-label';
+    text.textContent = label;
+    const mark = document.createElement('span');
+    mark.className = 'checklist-step-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = '✓';
+    row.append(num, text, mark);
+    el.checklistSteps.appendChild(row);
+    return row;
+  });
+
+  const setRowState = (activeIndex, doneCount) => {
+    if (run !== checklistRun) return;
+    rows.forEach((row, i) => {
+      const active = i === activeIndex;
+      const done = i < doneCount;
+      row.classList.toggle('active', active);
+      row.classList.toggle('done', done);
+      row.classList.toggle('pending', !active && !done);
+      if (active) row.setAttribute('aria-current', 'step');
+      else row.removeAttribute('aria-current');
+    });
+    el.checklistProgressBar.style.width = `${Math.round((doneCount / total) * 100)}%`;
+  };
+
+  const complete = () => {
+    if (run !== checklistRun) return;
+    setRowState(-1, total);
+    el.checklistProgressBar.style.width = '100%';
+    el.checklistStatus.textContent = 'Tudo certo. Boa viagem!';
+    el.checklistCard.classList.add('is-complete');
+    el.checklistDoneBtn.classList.remove('hidden');
+  };
+
+  el.checklistStatus.textContent = 'Atenção, motorista!';
+  el.checklistModal.classList.remove('hidden');
+  document.body.classList.add('checklist-open');
+  vibrate(20);
+
+  const volume = state.settings.volume;
+  if (state.settings.sound && volume > 0) audio.chime('reminder', volume);
+  const canSpeak = state.settings.voice && volume > 0 && typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  if (canSpeak) {
+    const base = { volume, rate: 1.04 };
+    audio.speak('Atenção, motorista! Vamos conferir a segurança antes de partir.', {
+      ...base, interrupt: true,
+      onstart: () => { if (run === checklistRun) setRowState(-1, 0); },
+    });
+    labels.forEach((label, i) => {
+      audio.speak(label, {
+        ...base,
+        onstart: () => {
+          if (run !== checklistRun) return;
+          setRowState(i, i);
+          el.checklistStatus.textContent = `Item ${i + 1} de ${total}`;
+        },
+        onend: () => { if (run === checklistRun) setRowState(-1, i + 1); },
+      });
+    });
+    audio.speak('Tudo certo! Boa viagem e dirija com segurança.', {
+      ...base,
+      onstart: () => {
+        if (run !== checklistRun) return;
+        setRowState(-1, total);
+        el.checklistStatus.textContent = 'Boa viagem!';
+      },
+      onend: () => { if (run === checklistRun) complete(); },
+    });
   } else {
-    lines.push('Lembretes: nenhum configurado.');
+    const stepMs = 1500;
+    labels.forEach((_, i) => {
+      const at = 350 + i * stepMs;
+      checklistTimers.push(setTimeout(() => {
+        if (run !== checklistRun) return;
+        setRowState(i, i);
+        el.checklistStatus.textContent = `Item ${i + 1} de ${total}`;
+      }, at));
+      checklistTimers.push(setTimeout(() => {
+        if (run !== checklistRun) return;
+        setRowState(-1, i + 1);
+        if (i === total - 1) complete();
+      }, at + stepMs - 150));
+    });
   }
-  el.startChecklistPreview.textContent = lines.join('\n');
+  return true;
 }
 
 function resetDestSearch() {
@@ -1481,7 +1765,6 @@ function openStartSheet() {
   el.liveCheck.checked = state.settings.liveDefault;
   el.startError.classList.add('hidden');
   el.startError.textContent = '';
-  renderStartPreview();
   openSheet('startSheet');
   setTimeout(() => { try { el.destInput.focus({ preventScroll: true }); } catch { /* ignore */ } }, 120);
 }
@@ -2332,6 +2615,7 @@ function onPosition(pos) {
   if (state.speed.smoothed < 0.6) state.speed.smoothed = 0;
   const kmh = state.speed.smoothed;
 
+  state.geoBlocked = false;
   state.speed.currentAlt = fix.alt;
   state.speed.currentAcc = acc;
   if (fix.heading != null) state.speed.heading = fix.heading;
@@ -2340,9 +2624,10 @@ function onPosition(pos) {
   state.history.push({ t, kmh });
   pruneHistory(t);
 
-  renderSpeed(kmh);
-  const { wasOver, isOver } = updateSpeedAppearance(kmh);
-  if (isOver && !wasOver) handleOverspeed(state.activeTrip, kmh);
+  const shownKmh = state.testSpeed != null ? state.testSpeed : kmh;
+  renderSpeed(shownKmh);
+  const { wasOver, isOver } = updateSpeedAppearance(shownKmh);
+  if (state.testSpeed == null && isOver && !wasOver) handleOverspeed(state.activeTrip, kmh);
 
   if (acc <= 20) setGps('ok', `GPS ativo · ±${Math.round(acc)} m`);
   else if (acc <= 60) setGps('warn', `Sinal médio · ±${Math.round(acc)} m`);
@@ -2394,17 +2679,24 @@ function onPosition(pos) {
 function onGeoError(err) {
   state.speed.has = false;
   state.speed.smoothed = 0;
-  renderSpeed(0);
-  updateSpeedAppearance(0);
+  refreshSpeedDisplay();
   if (err && err.code === 1) {
+    state.geoBlocked = true;
     setGps('err', 'Localização bloqueada');
-    showToast('Permita o acesso à localização para usar o velocímetro', 3800);
+    showToast('Toque em "Localização bloqueada" para ver como liberar', 4600);
     if (state.activeTrip?.status === 'active') pauseTrip('GPS bloqueado — trajeto pausado');
   } else if (err && err.code === 3) {
     setGps('warn', 'GPS sem resposta');
   } else {
     setGps('warn', 'Sem sinal de GPS');
   }
+  if (activeSheetId === 'geoSheet') updateGeoSheet();
+}
+
+function stopWatch() {
+  if (state.watchId == null) return;
+  try { navigator.geolocation.clearWatch(state.watchId); } catch { /* ignore */ }
+  state.watchId = null;
 }
 
 function startWatch() {
@@ -2419,6 +2711,77 @@ function startWatch() {
     maximumAge: 0,
     timeout: 12000,
   });
+}
+
+function retryGeolocation() {
+  stopWatch();
+  setGps('idle', 'Buscando GPS…');
+  state.geoBlocked = false;
+  closeSheets();
+  startWatch();
+  showToast('Tentando acessar o GPS…');
+}
+
+function updateGeoSheet() {
+  if (!el.geoStatusBox) return;
+  const blocked = state.geoBlocked;
+  el.geoStatusBox.classList.toggle('is-blocked', blocked);
+  el.geoStatusBox.textContent = blocked
+    ? 'A localização está bloqueada para este site. O velocímetro só volta a marcar com o GPS liberado.'
+    : 'O GPS está sendo buscado. Em locais fechados pode levar alguns segundos ou ficar sem sinal.';
+  if (el.geoSecureNote) el.geoSecureNote.classList.toggle('hidden', window.isSecureContext !== false);
+}
+
+function openGeoSheet() {
+  el.toast.classList.remove('show');
+  closeSheets();
+  closeConfigPanel();
+  if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
+  updateGeoSheet();
+  openSheet('geoSheet');
+}
+
+/* ---------- Velocidade de teste ---------- */
+
+function setTestSpeedFromInput() {
+  if (!el.speedTestInput) return;
+  const digits = el.speedTestInput.value.replace(/\D/g, '').slice(0, 3);
+  if (el.speedTestInput.value !== digits) el.speedTestInput.value = digits;
+  const active = digits.length > 0;
+  state.testSpeed = active ? clamp(Number(digits), 0, 999) : null;
+  el.speedTest?.classList.toggle('is-active', active);
+  el.speedTestClear?.classList.toggle('hidden', !active);
+  const shown = displaySpeedKmh();
+  renderSpeed(shown);
+  updateSpeedAppearance(shown);
+}
+
+function clearTestSpeed() {
+  if (!el.speedTestInput) return;
+  el.speedTestInput.value = '';
+  setTestSpeedFromInput();
+}
+
+/* ---------- Tela cheia focada no velocímetro ---------- */
+
+function enterFocusMode() {
+  if (state.focusMode) return;
+  state.focusMode = true;
+  document.body.classList.add('focus-mode');
+  closeSheets();
+  closeConfigPanel();
+  if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
+  if (!el.historyPanel.classList.contains('hidden')) hideHistoryPanel();
+  if (!el.camWindow.classList.contains('hidden')) closeCamWindow();
+  el.fullscreenBtn?.setAttribute('aria-pressed', 'true');
+}
+
+function exitFocusMode() {
+  if (!state.focusMode) return;
+  state.focusMode = false;
+  document.body.classList.remove('focus-mode');
+  el.fullscreenBtn?.setAttribute('aria-pressed', 'false');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 
 async function acquireWakeLock() {
@@ -2529,9 +2892,9 @@ async function startTrip() {
     vibrate(25);
 
     const checklist = trip.settings.checklist.map((c) => c.label);
-    let speech = `Trajeto ${trip.name} iniciado.`;
-    if (checklist.length) speech += ` Checklist: ${checklist.join(', ')}.`;
-    announce(speech, { kind: 'reminder', interrupt: true });
+    if (!runChecklistModal(checklist)) {
+      announce(`Atenção, motorista! Trajeto ${trip.name} iniciado. Boa viagem!`, { kind: 'reminder', interrupt: true });
+    }
 
     await flushBuffer(trip);
     requestSync(false);
@@ -2652,7 +3015,7 @@ async function finishTrip() {
   state.lastCityCheck = null;
   state.lastLivePush = 0;
   renderCityPill();
-  updateSpeedAppearance(state.speed.smoothed);
+  refreshSpeedDisplay();
   updateModeUI();
   closeSheets();
   announce(`Trajeto finalizado: ${fmtDistance(trip.distanceM || 0)} em ${fmtDuration(elapsed)}.`, { kind: 'finish' });
@@ -2720,6 +3083,7 @@ function closeConfigPanel() {
 
 function openSettingsSheet() {
   closeSheets();
+  if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
   const s = state.settings;
   el.profileNameInput.value = s.profileName || '';
   el.dailyGoalInput.value = String(s.dailyGoalKm);
@@ -2791,13 +3155,13 @@ async function saveSettings() {
     return;
   }
   applyVisibility(state.settings.visibility, false);
+  applySpeedFont(state.settings.speedFont);
+  applyGaugeStyle(state.settings.gaugeStyle);
   buildTicks();
-  renderSpeed(state.speed.smoothed);
-  updateSpeedAppearance(state.speed.smoothed);
+  refreshSpeedDisplay();
   updatePeakMarker();
   applyDataPanelOpen(state.settings.dataPanelOpen, false);
   renderGoalRail();
-  renderStartPreview();
   closeConfigPanel();
   showToast('Configuração salva');
 }
@@ -2910,19 +3274,24 @@ function renderHistoryList() {
     else if (trip._pending > 0) badges.push(`<span class="badge pending">${trip._pending} PENDENTE(S)</span>`);
     else if (!trip._remoteOnly) badges.push('<span class="badge synced">SINCRONIZADO</span>');
     if (shareIsActive(trip)) badges.push('<span class="badge live">AO VIVO</span>');
-    return `<button class="trip-card" type="button" data-trip-id="${escapeHtml(trip.id)}">
-      <div class="trip-card-top">
-        <div><div class="trip-card-name">${escapeHtml(trip.name || 'Trajeto')}</div>
-        <div class="trip-card-date">${escapeHtml(fmtDateTime(trip.startedAt))}${trip.endedAt ? ` → ${escapeHtml(fmtShortClock(trip.endedAt))}` : ''}</div></div>
-      </div>
-      <div class="trip-card-metrics">
-        <span>${escapeHtml(fmtDistance(trip.distanceM || 0))}</span>
-        <span>${escapeHtml(fmtDuration(tripElapsed(trip)))}</span>
-        <span>${escapeHtml(fmt1(avg))} km/h média</span>
-        <span>máx ${escapeHtml(fmt1(trip.maxSpeedKmh || 0))} km/h</span>
-      </div>
-      <div class="trip-card-badges">${badges.join('')}</div>
-    </button>`;
+    return `<div class="trip-item">
+      <button class="trip-card" type="button" data-trip-id="${escapeHtml(trip.id)}">
+        <div class="trip-card-top">
+          <div><div class="trip-card-name">${escapeHtml(trip.name || 'Trajeto')}</div>
+          <div class="trip-card-date">${escapeHtml(fmtDateTime(trip.startedAt))}${trip.endedAt ? ` → ${escapeHtml(fmtShortClock(trip.endedAt))}` : ''}</div></div>
+        </div>
+        <div class="trip-card-metrics">
+          <span>${escapeHtml(fmtDistance(trip.distanceM || 0))}</span>
+          <span>${escapeHtml(fmtDuration(tripElapsed(trip)))}</span>
+          <span>${escapeHtml(fmt1(avg))} km/h média</span>
+          <span>máx ${escapeHtml(fmt1(trip.maxSpeedKmh || 0))} km/h</span>
+        </div>
+        <div class="trip-card-badges">${badges.join('')}</div>
+      </button>
+      <button class="trip-delete" type="button" data-delete-trip="${escapeHtml(trip.id)}" title="Excluir trajeto" aria-label="Excluir trajeto ${escapeHtml(trip.name || '')}">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>
+      </button>
+    </div>`;
   }).join('');
   el.historyBody.innerHTML = `<div class="history-inner">${toolbar}${cards}</div>`;
 }
@@ -3156,6 +3525,27 @@ function exportDetailTxt() {
   showToast('TXT exportado');
 }
 
+async function deleteTripRecord(trip, remoteOnly) {
+  if (state.activeTrip?.id === trip.id) {
+    showToast('Finalize o trajeto antes de excluí-lo');
+    return false;
+  }
+  const name = trip.name || 'Trajeto';
+  if (!window.confirm(`Excluir "${name}"? Essa ação apaga o trajeto do aparelho e do servidor.`)) return false;
+  try {
+    if (navigator.onLine) {
+      try { await deleteTripRemote(trip.id); } catch (err) { if (err.status !== 404) await queueTripDeletion(trip.id); }
+    } else {
+      await queueTripDeletion(trip.id);
+    }
+    if (!remoteOnly) await deleteTripLocal(trip.id);
+    return true;
+  } catch (err) {
+    showToast(err.message || 'Não foi possível excluir');
+    return false;
+  }
+}
+
 async function handleDetailAction(action, btn) {
   const data = state.detailData;
   if (!data) return;
@@ -3176,34 +3566,24 @@ async function handleDetailAction(action, btn) {
     await revokeShareNow({ ...trip, _remoteOnly: data.remoteOnly });
     btn.disabled = false;
   } else if (action === 'delete-trip') {
-    if (data.isActive) {
-      showToast('Finalize o trajeto antes de excluí-lo');
+    btn.disabled = true;
+    const deleted = await deleteTripRecord(trip, data.remoteOnly);
+    if (!deleted) {
+      btn.disabled = false;
       return;
     }
-    if (!window.confirm(`Excluir "${trip.name}"? Essa ação apaga o trajeto do aparelho e do servidor.`)) return;
-    btn.disabled = true;
-    try {
-      if (navigator.onLine) {
-        try { await deleteTripRemote(trip.id); } catch (err) { if (err.status !== 404) await queueTripDeletion(trip.id); }
-      } else {
-        await queueTripDeletion(trip.id);
-      }
-      if (!data.remoteOnly) await deleteTripLocal(trip.id);
-      state.detailData = null;
-      state.historyTripId = null;
-      await refreshHistoryList();
-      renderHistoryList();
-      updateSyncStatus();
-      showToast('Trajeto excluído');
-      requestSync(false);
-    } catch (err) {
-      showToast(err.message || 'Não foi possível excluir');
-      btn.disabled = false;
-    }
+    state.detailData = null;
+    state.historyTripId = null;
+    await refreshHistoryList();
+    renderHistoryList();
+    updateSyncStatus();
+    showToast('Trajeto excluído');
+    requestSync(false);
   }
 }
 
 function showHistoryPanel() {
+  if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
   el.historyPanel.classList.remove('hidden');
   document.body.classList.add('history-open');
   state.historyView = 'list';
@@ -3262,11 +3642,17 @@ async function markPoint() {
 }
 
 async function toggleFullscreen() {
+  if (state.focusMode) {
+    exitFocusMode();
+    return;
+  }
+  enterFocusMode();
   try {
-    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-    else await document.exitFullscreen();
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+    }
   } catch {
-    showToast('Tela cheia indisponível neste navegador');
+    /* modo focado continua funcionando sem a API de tela cheia */
   }
 }
 
@@ -3285,6 +3671,16 @@ function bindEvents() {
     audio.unlock();
     toggleConfigPanel();
   });
+  el.appearanceBtn.addEventListener('click', () => {
+    audio.unlock();
+    closeConfigPanel();
+    if (activeSheetId === 'appearanceSheet') closeSheets();
+    else openSheet('appearanceSheet');
+  });
+  el.openAppearanceFromSettingsBtn?.addEventListener('click', () => {
+    closeConfigPanel();
+    openSheet('appearanceSheet');
+  });
   el.configCloseBtn.addEventListener('click', closeConfigPanel);
   document.addEventListener('click', (e) => {
     if (el.configPanel.classList.contains('hidden')) return;
@@ -3293,6 +3689,10 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !el.configPanel.classList.contains('hidden')) closeConfigPanel();
+  });
+  el.dataCloseBtn?.addEventListener('click', () => applyDataPanelOpen(false));
+  el.dataPanel.addEventListener('click', (e) => {
+    if (e.target === el.dataPanel) applyDataPanelOpen(false);
   });
   el.dataPanelBtn.addEventListener('click', () => {
     applyDataPanelOpen(el.dataPanel.classList.contains('hidden'));
@@ -3350,6 +3750,25 @@ function bindEvents() {
     }
   });
   el.fullscreenBtn.addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', () => {
+    if (state.focusMode && !document.fullscreenElement) exitFocusMode();
+  });
+  document.addEventListener('click', (e) => {
+    if (!state.focusMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    exitFocusMode();
+  }, true);
+  el.gpsPill.addEventListener('click', openGeoSheet);
+  el.geoRetryBtn?.addEventListener('click', retryGeolocation);
+  el.speedTestInput?.addEventListener('input', setTestSpeedFromInput);
+  el.speedTestInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      el.speedTestInput.blur();
+    }
+  });
+  el.speedTestClear?.addEventListener('click', clearTestSpeed);
   el.overlay.addEventListener('click', closeSheets);
   document.querySelectorAll('[data-close-sheet]').forEach((btn) => btn.addEventListener('click', closeSheets));
 
@@ -3359,7 +3778,6 @@ function bindEvents() {
     resetDestSearch();
     el.destInput.focus();
   });
-  el.editDefaultsBtn.addEventListener('click', () => openSettingsSheet());
 
   el.pauseBtn.addEventListener('click', async () => {
     audio.unlock();
@@ -3391,6 +3809,23 @@ function bindEvents() {
 
   el.saveSettingsBtn.addEventListener('click', saveSettings);
   bindSettingsEditor();
+  document.querySelectorAll('[data-font-picker]').forEach((picker) => {
+    picker.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-font-choice]');
+      if (!btn) return;
+      const id = SPEED_FONT_IDS.includes(btn.dataset.fontChoice) ? btn.dataset.fontChoice : 'digital';
+      state.settings.speedFont = id;
+      applySpeedFont(id);
+      saveSettingsLocal(state.settings);
+    });
+  });
+  el.gaugeGallery?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-gauge-choice]');
+    if (!btn) return;
+    selectGaugeStyle(btn.dataset.gaugeChoice);
+  });
+  el.checklistCloseBtn.addEventListener('click', closeChecklistModal);
+  el.checklistDoneBtn.addEventListener('click', closeChecklistModal);
 
   el.summaryOpenDetailBtn.addEventListener('click', () => {
     if (!state.summaryData) return;
@@ -3430,7 +3865,26 @@ function bindEvents() {
     }
     requestSync(true);
   });
-  el.historyBody.addEventListener('click', (e) => {
+  el.historyBody.addEventListener('click', async (e) => {
+    const deleteBtn = e.target.closest('[data-delete-trip]');
+    if (deleteBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const id = deleteBtn.dataset.deleteTrip;
+      const trip = state.historyTrips.find((t) => t.id === id);
+      if (!trip) return;
+      deleteBtn.disabled = true;
+      const deleted = await deleteTripRecord(trip, Boolean(trip._remoteOnly));
+      if (!deleted) {
+        deleteBtn.disabled = false;
+        return;
+      }
+      await refreshHistoryList();
+      updateSyncStatus();
+      showToast('Trajeto excluído');
+      requestSync(false);
+      return;
+    }
     const actionBtn = e.target.closest('[data-action]');
     if (actionBtn) {
       e.preventDefault();
@@ -3502,7 +3956,16 @@ function bindEvents() {
   });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (state.focusMode) {
+        exitFocusMode();
+        return;
+      }
+      if (!el.checklistModal.classList.contains('hidden')) {
+        closeChecklistModal();
+        return;
+      }
       if (activeSheetId) closeSheets();
+      else if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false);
       else if (!el.historyPanel.classList.contains('hidden')) {
         if (state.historyView === 'detail') {
           renderHistoryList();
@@ -3592,12 +4055,14 @@ async function init() {
     state.settings = normalizeSettings(null);
   }
   applyVisibility(state.settings.visibility, false);
+  applySpeedFont(state.settings.speedFont);
+  renderGaugeGallery();
+  applyGaugeStyle(state.settings.gaugeStyle);
   bindVisibilityRail();
   bindEvents();
   updateNet();
   buildTicks();
-  renderSpeed(0);
-  updateSpeedAppearance(0);
+  refreshSpeedDisplay();
   updateCompass();
   updatePeakMarker();
   updateRecordUI();
