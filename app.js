@@ -3223,6 +3223,20 @@ async function loadWhipFromServer(verbose = false) {
   }
 }
 
+// Versão publicada ao lado do nome (build.json gravado pelo deploy). Sem o arquivo: dev.
+async function loadBuildTag() {
+  const tag = document.getElementById('buildTag');
+  if (!tag) return;
+  try {
+    const r = await fetch(`${APP_BASE}/build.json`, { cache: 'no-store' });
+    const b = r.ok ? await r.json() : null;
+    tag.textContent = b ? `v ${b.commit}${b.uncommitted ? '*' : ''}` : 'dev';
+    tag.title = b ? `Publicado em ${b.deployedAt}` : 'Ambiente de desenvolvimento';
+  } catch {
+    tag.textContent = 'v?';
+  }
+}
+
 // Ícone de carro: verde = placa cadastrada no sistema, vermelho = não cadastrada.
 const CAR_KEY = 'veloff.vehicle.registered';
 function setCarStatus(registered) {
@@ -4177,6 +4191,7 @@ async function init() {
 
   if (navigator.onLine) {
     requestSync(false);
+    loadBuildTag();
     ensureDevice().then(() => { syncVehicle(); return loadWhipFromServer(false); }).catch(() => {});
   }
   updateSyncStatus();

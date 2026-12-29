@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v15';
+const CACHE = 'veloff-v16';
 const PRECACHE = [
   './',
   './index.html',
@@ -80,18 +80,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Rede primeiro: com internet, o app sempre usa a versão publicada; sem internet, usa a cache.
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.status === 200 && (res.type === 'basic' || res.type === 'default')) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached || Response.error());
-      return cached || network;
-    })
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200 && (res.type === 'basic' || res.type === 'default')) {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => cached || Response.error()))
   );
 });

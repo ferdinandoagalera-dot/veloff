@@ -183,6 +183,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 /* Ícone de carro: verde = placa cadastrada no sistema, vermelho = não cadastrada. Sem texto. */
 .car-status { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; }
 .car-status svg { width: 22px; height: 22px; display: block; filter: drop-shadow(0 0 6px currentColor); }
+.build-tag { font-family: var(--font-num); font-size: 0.56rem; font-weight: 800; letter-spacing: 0.06em; color: var(--muted); white-space: nowrap; align-self: center; }
 .car-status.car-ok { color: #2dffb3; }
 .car-status.car-off { color: #ff3b55; }
 
