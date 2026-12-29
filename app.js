@@ -89,6 +89,7 @@ const el = {
   camWindow: $id('camWindow'),
   camVideo: $id('camVideo'),
   camStatus: $id('camStatus'),
+  whipReply: $id('whipReply'),
   camToggleBtn: $id('camToggleBtn'),
   camFlipBtn: $id('camFlipBtn'),
   camCloseBtn: $id('camCloseBtn'),
@@ -1557,14 +1558,17 @@ async function startWhipBroadcast() {
     if (resp.status !== 201) {
       const code = resp.headers.get('X-WHIP-ERROR');
       let detail = '';
+      let raw = '';
       try {
-        const data = await resp.json();
-        detail = data?.error || '';
+        raw = await resp.text();
+        detail = JSON.parse(raw)?.error || '';
       } catch { /* resposta sem JSON */ }
+      showOpenvibeReply({ etapa: 'envio', status: resp.status, erro_whip: code, detalhe: detail || raw.slice(0, 300) });
       throw new Error(`WHIP HTTP ${resp.status}${code ? ` (${code})` : ''}${detail ? `: ${detail}` : ''}`);
     }
     const location = resp.headers.get('Location');
     whip.resourceUrl = location ? new URL(location, url).href : null;
+    showOpenvibeReply({ etapa: 'envio', status: resp.status, resposta: 'aceita (SDP recebido)', sessao: location ? 'criada' : 'sem Location' });
     await pc.setRemoteDescription({ type: 'answer', sdp: await resp.text() });
     try { localStorage.setItem(WHIP_URL_KEY, url); } catch { /* modo privado */ }
     whip.phase = 'connecting';
@@ -1579,6 +1583,7 @@ async function startWhipBroadcast() {
         : err?.message || 'Falha ao iniciar a transmissão.';
     state.whip.phase = 'error';
     setWhipStatus(message);
+    if (name !== 'NotAllowedError' && name !== 'AbortError') showOpenvibeReply({ etapa: 'envio', erro: message });
     updateWhipUI();
     showToast('Não foi possível transmitir');
   }
@@ -3290,6 +3295,30 @@ async function saveOpenvibeKey(token) {
 }
 
 // Atualiza o endereço de envio a partir do servidor. Devolve true se conseguiu.
+// Mostra o retorno da OpenVibe na tela (diagnóstico). A chave do endereço WHIP fica mascarada.
+function maskWhipKey(text) {
+  return String(text ?? '').replace(/whip\/[^\s"/?]+/g, (m) => `whip/…${m.slice(-4)}`);
+}
+function showOpenvibeReply(obj) {
+  if (!el.whipReply) return;
+  el.whipReply.textContent = `OpenVibe · ${new Date().toLocaleTimeString('pt-BR')}\n${maskWhipKey(JSON.stringify(obj, null, 2))}`;
+  el.whipReply.classList.remove('hidden');
+}
+
+// Ao clicar em transmitir: consulta a OpenVibe de novo (sem usar o endereço guardado) e mostra a resposta.
+async function fetchWhipFresh() {
+  try {
+    const r = await apiAuth('/api/device/whip');
+    if (el.whipUrlInput) el.whipUrlInput.value = r.whipUrl;
+    localStorage.setItem(WHIP_URL_KEY, r.whipUrl);
+    showOpenvibeReply({ etapa: 'canal', titulo: r.title, canais_na_conta: r.streams, limite: r.limit, endereco_envio: r.whipUrl });
+    return true;
+  } catch (err) {
+    showOpenvibeReply({ etapa: 'canal', erro: err.message || 'falha' });
+    return loadWhipFromServerQuiet();
+  }
+}
+
 async function loadWhipFromServerQuiet() {
   // Já tem endereço salvo (validado antes): usa direto, sem depender da internet.
   if (el.whipUrlInput?.value.trim()) return true;
@@ -3955,7 +3984,7 @@ function bindEvents() {
       return;
     }
     // Endereço vem do servidor (chave cadastrada para a placa). Só abre o campo manual se falhar.
-    if (await loadWhipFromServerQuiet()) {
+    if (await fetchWhipFresh()) {
       startWhipBroadcast();
     } else {
       el.camServices.classList.remove('hidden');

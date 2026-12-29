@@ -128,6 +128,9 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   .bg-fx::after, .bg-fx::before { animation: none; }
 }
 
+/* Retorno da OpenVibe (diagnóstico): mostra a resposta da API e do envio, com a chave mascarada. */
+.whip-reply { margin: 6px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 0.7rem/1.4 var(--font-num); color: #cfe7ff; background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line); border-radius: 10px; }
+
 /* Feedback de toque: botões afundam levemente ao pressionar. */
 .func-btn:active, .mini-btn:active, .icon-btn:active { transform: scale(0.96); }
 
