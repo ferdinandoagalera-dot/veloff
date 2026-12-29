@@ -18,6 +18,13 @@ import { AudioAlerts } from './js/audio.js';
 
 const $id = (id) => document.getElementById(id);
 const audio = new AudioAlerts();
+
+// Som leve em todo toque de botão ou área clicável (inclusive para expandir painéis).
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target?.closest?.('button, [role="button"], .speed-tap, summary, select');
+  if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
+  audio.unlock().then(() => audio.tap());
+}, { passive: true, capture: true });
 const root = document.documentElement;
 const APP_BASE = location.pathname === '/veloff' || location.pathname.startsWith('/veloff/') ? '/veloff' : '';
 

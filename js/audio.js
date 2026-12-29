@@ -88,6 +88,12 @@ export class AudioAlerts {
     }
   }
 
+  // Clique curto e suave para feedback de toque (só toca com o áudio já liberado).
+  tap() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.beep({ freq: 1320, duration: 0.04, gain: 0.045, type: 'triangle' });
+  }
+
   speak(text, { volume = 1, rate = 1.05, interrupt = false, onstart = null, onend = null } = {}) {
     if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
