@@ -112,24 +112,76 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   height: 78vmax;
   margin: -39vmax 0 0 -39vmax;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 245, 255, 0.12), rgba(255, 43, 214, 0.07) 42%, transparent 70%);
+  background: radial-gradient(circle, rgba(0, 245, 255, 0.2), rgba(123, 92, 255, 0.12) 40%, transparent 70%);
   pointer-events: none;
-  will-change: transform, opacity;
-  animation: bgDrift 42s ease-in-out infinite alternate;
+  will-change: transform;
+  animation: bgDrift 26s ease-in-out infinite alternate;
 }
-.bg-fx::before { animation: bgGrid 16s ease-in-out infinite alternate; }
 @keyframes bgDrift {
-  0% { transform: translate3d(-14vw, -8vh, 0) scale(1); opacity: 0.6; }
-  50% { transform: translate3d(12vw, 6vh, 0) scale(1.1); opacity: 1; }
-  100% { transform: translate3d(-4vw, 10vh, 0) scale(0.96); opacity: 0.7; }
+  0% { transform: translate3d(-18vw, -10vh, 0) scale(1); }
+  50% { transform: translate3d(14vw, 8vh, 0) scale(1.12); }
+  100% { transform: translate3d(-6vw, 12vh, 0) scale(0.98); }
 }
-@keyframes bgGrid { from { opacity: 0.45; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .bg-fx::after, .bg-fx::before { animation: none; }
+  .bg-fx::after { animation: none; }
 }
 
 .trip-strip[role="button"] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .trip-strip[role="button"]:active { transform: scale(0.99); }
+
+/* ===== Polimento de interface (tokens de movimento + estados de botão/foco) ===== */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-fast: 150ms;
+  --dur: 220ms;
+}
+
+/* Botões: propriedades nomeadas (nada de transition: all), resposta imediata ao toque. */
+.btn,
+.func-btn,
+.icon-btn,
+.mini-btn {
+  transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out);
+}
+.btn:active,
+.func-btn:active,
+.icon-btn:active,
+.mini-btn:active { transform: scale(0.97); }
+
+/* Foco por teclado visível em todos os controles. */
+.btn:focus-visible,
+.func-btn:focus-visible,
+.icon-btn:focus-visible,
+.mini-btn:focus-visible,
+.welcome-go:focus-visible,
+.tour-actions button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+/* Hover só em dispositivos com ponteiro fino (no celular, o toque dispara hover falso). */
+@media (hover: hover) and (pointer: fine) {
+  .btn-ghost:hover { border-color: rgba(0, 245, 255, 0.5); background: rgba(24, 34, 80, 0.9); }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .tour-actions button:hover:not(:disabled) { border-color: rgba(0, 245, 255, 0.5); }
+  .welcome-go:hover { filter: brightness(1.08); }
+}
+
+/* Entrada de cartões de boas-vindas e do tour: entra de baixo, com ease-out. */
+@keyframes cardIn {
+  from { opacity: 0; transform: translate(-50%, 8px) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.tour-card { animation: cardIn var(--dur) var(--ease-out) both; }
+@keyframes welcomeIn { from { opacity: 0; transform: scale(0.97) translateY(6px); } to { opacity: 1; transform: none; } }
+.welcome-card { animation: welcomeIn var(--dur) var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-card,
+  .welcome-card { animation: none; }
+  .btn:active,
+  .func-btn:active,
+  .icon-btn:active,
+  .mini-btn:active { transform: none; }
+}
 
 /* Boas-vindas: camada escura e desfocada, com um cartão centralizado. */
 .welcome-root { position: fixed; inset: 0; z-index: 950; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(5, 5, 16, 0.78); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
