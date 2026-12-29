@@ -79,6 +79,16 @@ try {
     Copy-Item -LiteralPath (Join-Path $root $item) -Destination (Join-Path $stage $item) -Recurse
   }
 
+  # Versão publicada: commit atual e se havia mudanças não commitadas (aparece na tela de login do admin).
+  $commit = (& git -C $root rev-parse --short HEAD 2>$null)
+  $dirty = [bool](& git -C $root status --porcelain 2>$null)
+  $build = [ordered]@{
+    commit     = if ($commit) { $commit.Trim() } else { 'desconhecido' }
+    uncommitted = $dirty
+    deployedAt = (Get-Date).ToString('dd/MM/yyyy HH:mm')
+  }
+  $build | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'build.json') -Encoding UTF8
+
   & tar.exe -czf $archive -C $stage .
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar arquivo tar.gz' }
 

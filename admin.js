@@ -363,6 +363,16 @@ function drawRoute(points, planned) {
 
 /* ---------- Inicialização ---------- */
 
+// Versão publicada (gravada pelo deploy.ps1). Sem o arquivo, é ambiente de desenvolvimento.
+fetch(`${APP_BASE}/build.json`, { cache: 'no-store' })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((b) => {
+    $('buildInfo').textContent = b
+      ? `Versão: commit ${b.commit}${b.uncommitted ? ' (com alterações não commitadas)' : ''} · publicada em ${b.deployedAt}`
+      : 'Versão: desenvolvimento';
+  })
+  .catch(() => { $('buildInfo').textContent = 'Versão: desconhecida'; });
+
 if (sessionStorage.getItem(TOKEN_KEY)) {
   api('/me')
     .then((me) => showApp(me.username))
