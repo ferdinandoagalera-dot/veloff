@@ -427,8 +427,9 @@ function announce(text, { kind = 'alert', interrupt = false } = {}) {
   showBanner(text, Math.max(4800, Math.min(10000, text.length * 75)));
   const volume = state.settings.volume;
   if (volume <= 0) return;
-  if (state.settings.sound) audio.chime(kind, volume);
-  if (state.settings.voice) audio.speak(text, { volume, interrupt });
+  // O som do app sai pelo alto-falante: silencia o microfone da transmissão enquanto toca (evita eco).
+  if (state.settings.sound) { muteMicFor(700); audio.chime(kind, volume); }
+  if (state.settings.voice) { muteMicFor(text.length * 90 + 600); audio.speak(text, { volume, interrupt }); }
 }
 
 function setGps(status, text) {
@@ -1347,16 +1348,32 @@ function preferWhipCodecs(transceiver, kind) {
   } catch { /* opcional */ }
 }
 
+// Microfone da transmissão. Enquanto o app fala ou toca um som, o microfone fica mudo:
+// senão o alto-falante do celular volta para a transmissão como eco.
+let whipMic = null;
+let micMuteUntil = 0;
+let micUnmuteTimer = null;
+function muteMicFor(ms) {
+  if (!whipMic) return;
+  whipMic.enabled = false;
+  micMuteUntil = Math.max(micMuteUntil, Date.now() + ms);
+  clearTimeout(micUnmuteTimer);
+  micUnmuteTimer = setTimeout(() => {
+    if (whipMic && Date.now() >= micMuteUntil) whipMic.enabled = true;
+  }, Math.max(0, micMuteUntil - Date.now()) + 50);
+}
+
 async function attachWhipMicrophone(stream) {
   if (!navigator.mediaDevices?.getUserMedia) return null;
   try {
     const audioStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
     });
     const track = audioStream.getAudioTracks()[0];
     if (!track) return null;
     stream.addTrack(track);
+    whipMic = track;
     return track;
   } catch {
     return null;
