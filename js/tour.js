@@ -1,0 +1,121 @@
+// Tour guiado da tela principal: escurece e desfoca o app, destaca um componente por vez e explica.
+// Pula componentes que não estão visíveis agora (ex.: câmera só aparece com trajeto).
+
+const SEEN_KEY = 'veloff.tour.seen';
+
+export const TOUR_STEPS = [
+  { sel: '#speedTap', title: 'Velocímetro', text: 'Mostra a velocidade atual. Toque nele para iniciar um trajeto ou abrir os controles de um trajeto em andamento.' },
+  { sel: '#dataPanelBtn', title: 'Dados', text: 'Painel com os números do trajeto: distância, tempo, destino e progresso.' },
+  { sel: '#camBtn', title: 'Câmera', text: 'Aparece só com um trajeto em andamento. Mostra a prévia e permite transmitir ao vivo.' },
+  { sel: '#historyBtn', title: 'Trajetos', text: 'Lista os trajetos anteriores, com o resumo e o traçado de cada um.' },
+  { sel: '#brightnessToggle', title: 'Brilho', text: 'O ☀ mostra ou esconde a barra de brilho da tela.' },
+  { sel: '#carStatus', title: 'Placa do veículo', text: 'Verde: a placa está cadastrada no sistema. Vermelho: não cadastrada. Os ajustes têm o campo da placa.' },
+  { sel: '#brandMark', title: 'Emergência', text: 'Toque duas vezes na logo para transmitir ao vivo na hora, sem abrir a câmera. Se você definiu um PIN, ele será pedido.' },
+];
+
+export function tourSeen() {
+  try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return false; }
+}
+
+function markSeen() {
+  try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* modo privado */ }
+}
+
+function visibleTarget(sel) {
+  const node = document.querySelector(sel);
+  if (!node) return null;
+  const r = node.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return null;
+  return node;
+}
+
+export function startTour(steps = TOUR_STEPS) {
+  const list = steps.filter((s) => visibleTarget(s.sel));
+  if (!list.length) return;
+  document.getElementById('tourRoot')?.remove();
+
+  const root = document.createElement('div');
+  root.id = 'tourRoot';
+  root.className = 'tour-root';
+  root.innerHTML = `
+    <div class="tour-shade"></div>
+    <div class="tour-ring"></div>
+    <div class="tour-card" role="dialog" aria-modal="true" aria-live="polite">
+      <div class="tour-count"></div>
+      <h3 class="tour-title"></h3>
+      <p class="tour-text"></p>
+      <div class="tour-actions">
+        <button type="button" class="tour-skip">Pular</button>
+        <span class="tour-spacer"></span>
+        <button type="button" class="tour-prev">Voltar</button>
+        <button type="button" class="tour-next btn-primary">Próximo</button>
+      </div>
+    </div>`;
+  document.body.appendChild(root);
+
+  const shade = root.querySelector('.tour-shade');
+  const ring = root.querySelector('.tour-ring');
+  const card = root.querySelector('.tour-card');
+  let index = 0;
+
+  function close(markAsSeen = true) {
+    if (markAsSeen) markSeen();
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('resize', place);
+    root.remove();
+  }
+
+  function place() {
+    const step = list[index];
+    const node = visibleTarget(step.sel);
+    if (!node) return next(true);
+    const pad = 8;
+    const r = node.getBoundingClientRect();
+    const x1 = Math.max(0, r.left - pad);
+    const y1 = Math.max(0, r.top - pad);
+    const x2 = Math.min(window.innerWidth, r.right + pad);
+    const y2 = Math.min(window.innerHeight, r.bottom + pad);
+    // Recorte: a camada escura e o desfoque ficam fora do retângulo do componente.
+    const hole = `${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px`;
+    shade.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${hole})`;
+    ring.style.left = `${x1}px`;
+    ring.style.top = `${y1}px`;
+    ring.style.width = `${x2 - x1}px`;
+    ring.style.height = `${y2 - y1}px`;
+
+    root.querySelector('.tour-count').textContent = `${index + 1} de ${list.length}`;
+    root.querySelector('.tour-title').textContent = step.title;
+    root.querySelector('.tour-text').textContent = step.text;
+    root.querySelector('.tour-prev').disabled = index === 0;
+    root.querySelector('.tour-next').textContent = index === list.length - 1 ? 'Concluir' : 'Próximo';
+
+    // Card abaixo do componente se houver espaço; senão acima.
+    const cardH = card.offsetHeight || 180;
+    const below = r.bottom + 16;
+    const top = below + cardH < window.innerHeight ? below : Math.max(12, r.top - cardH - 16);
+    card.style.top = `${top}px`;
+  }
+
+  function next(skipMissing = false) {
+    if (index >= list.length - 1) return close(true);
+    index += 1;
+    place();
+  }
+
+  function prev() {
+    if (index > 0) { index -= 1; place(); }
+  }
+
+  function onKey(e) {
+    if (e.key === 'Escape') close(true);
+    else if (e.key === 'ArrowRight') next();
+    else if (e.key === 'ArrowLeft') prev();
+  }
+
+  root.querySelector('.tour-next').addEventListener('click', () => next());
+  root.querySelector('.tour-prev').addEventListener('click', prev);
+  root.querySelector('.tour-skip').addEventListener('click', () => close(true));
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('resize', place);
+  place();
+}

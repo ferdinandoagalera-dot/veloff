@@ -131,6 +131,20 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .trip-strip[role="button"] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .trip-strip[role="button"]:active { transform: scale(0.99); }
 
+/* Tour guiado: camada escura e desfocada, com um recorte sobre o componente em destaque. */
+.tour-root { position: fixed; inset: 0; z-index: 900; }
+.tour-shade { position: absolute; inset: 0; background: rgba(5, 5, 16, 0.72); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); transition: clip-path 0.25s; }
+.tour-ring { position: absolute; border: 2px solid #00f5ff; border-radius: 14px; box-shadow: 0 0 22px rgba(0, 245, 255, 0.55); pointer-events: none; transition: left 0.25s, top 0.25s, width 0.25s, height 0.25s; }
+.tour-card { position: absolute; left: 50%; transform: translateX(-50%); width: min(340px, calc(100% - 24px)); background: #0c1230; border: 1px solid var(--stroke); border-radius: 16px; padding: 16px; color: var(--text); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); }
+.tour-count { font-size: 0.68rem; color: #8fa3d6; letter-spacing: 0.08em; }
+.tour-title { margin: 4px 0 6px; font-size: 1rem; }
+.tour-text { margin: 0 0 12px; font-size: 0.88rem; line-height: 1.45; color: #cfd8f5; }
+.tour-actions { display: flex; gap: 8px; align-items: center; }
+.tour-spacer { flex: 1; }
+.tour-actions button { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--stroke); background: rgba(18, 25, 60, 0.75); color: var(--text); font: 700 0.8rem var(--font-num); cursor: pointer; }
+.tour-actions button:disabled { opacity: 0.4; cursor: default; }
+.tour-actions .btn-primary { border-color: transparent; color: #050510; background: linear-gradient(95deg, #00d9e8, #6b6bff 62%, #ff2bd6); }
+
 /* Retorno da OpenVibe (diagnóstico): mostra a resposta da API e do envio, com a chave mascarada. */
 .whip-reply { margin: 6px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-all; font: 0.7rem/1.4 var(--font-num); color: #cfe7ff; background: rgba(0, 0, 0, 0.45); border: 1px solid var(--line); border-radius: 10px; }
 

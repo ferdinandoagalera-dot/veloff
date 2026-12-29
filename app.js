@@ -15,6 +15,7 @@ import {
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
+import { startTour, tourSeen } from './js/tour.js';
 
 const $id = (id) => document.getElementById(id);
 const audio = new AudioAlerts();
@@ -4380,6 +4381,9 @@ async function init() {
   applyGaugeStyle(state.settings.gaugeStyle);
   bindVisibilityRail();
   bindEvents();
+  el.tourBtn?.addEventListener('click', () => startTour());
+  // Primeira vez no aparelho: abre o guia depois que a tela estiver pronta.
+  if (!tourSeen()) setTimeout(() => startTour(), 1500);
   updateNet();
   buildTicks();
   refreshSpeedDisplay();
