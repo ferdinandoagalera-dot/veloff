@@ -19,9 +19,10 @@
 <body>
 <div class="bg-fx" aria-hidden="true"></div>
 
+<button id="liveBanner" class="live-banner hidden" type="button" aria-label="Transmitindo ao vivo. Toque para parar">● AO VIVO · TOQUE PARA PARAR</button>
 <header class="topbar">
   <div class="brand">
-    <img class="brand-mark-img" src="./icons/icon-192.png" alt="" width="26" height="26">
+    <img id="brandMark" class="brand-mark-img" src="./icons/icon-192.png" alt="" width="26" height="26" title="Toque duas vezes para transmitir ao vivo (emergência)">
     <span class="brand-name">VELOFF</span>
     <span class="brand-tag">GPS HUD</span>
     <span id="buildTag" class="build-tag">…</span>
@@ -360,6 +361,10 @@
         <option value="camera">Câmera + microfone (sem HUD)</option>
         <option value="screen">Tela / janela (mostra o VELOFF)</option>
       </select>
+    </label>
+    <label class="field compact cam-field">
+      <span>PIN da emergência (opcional, só neste aparelho)</span>
+      <input id="emergencyPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="sem PIN">
     </label>
     <div class="cam-actions-row">
       <button id="whipToggleBtn" class="mini-btn cam-live-btn" type="button">INICIAR TRANSMISSÃO</button>

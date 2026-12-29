@@ -184,6 +184,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 /* Ícone de carro: verde = placa cadastrada no sistema, vermelho = não cadastrada. Sem texto. */
 .car-status { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; }
 .car-status svg { width: 22px; height: 22px; display: block; filter: drop-shadow(0 0 6px currentColor); }
+.live-banner { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 0; background: #e5203f; color: #fff; font: 800 0.72rem var(--font-num); letter-spacing: 0.1em; text-align: center; cursor: pointer; animation: liveBlink 1.6s ease-in-out infinite; }
 .live-badge { height: 26px; padding: 0 9px; border-radius: 999px; border: 1px solid rgba(255, 59, 85, 0.6); background: rgba(255, 59, 85, 0.16); color: #ffd5dc; font: 800 0.6rem var(--font-num); letter-spacing: 0.08em; cursor: pointer; white-space: nowrap; animation: liveBlink 1.6s ease-in-out infinite; }
 @keyframes liveBlink { 50% { opacity: 0.6; } }
 .build-tag { font-family: var(--font-num); font-size: 0.56rem; font-weight: 800; letter-spacing: 0.06em; color: var(--muted); white-space: nowrap; align-self: center; }

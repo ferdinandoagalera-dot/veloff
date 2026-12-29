@@ -11,7 +11,7 @@ import {
 } from './js/store.js';
 import {
   ensureDevice, apiAuth, pushTripRemote, fetchRemoteTrips, fetchRemoteTrip, deleteTripRemote,
-  createShare, revokeShare, reverseGeocode, searchPlaces, requestRoute, postLiveState,
+  createShare, revokeShare, reverseGeocode, searchPlaces, requestRoute, postLiveState, postVideoStatus,
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
@@ -97,6 +97,9 @@ const el = {
   carStatus: $id('carStatus'),
   brightnessToggle: $id('brightnessToggle'),
   liveBadge: $id('liveBadge'),
+  liveBanner: $id('liveBanner'),
+  brandMark: $id('brandMark'),
+  emergencyPin: $id('emergencyPin'),
   plateInput: $id('plateInput'),
   openvibeKeyInput: $id('openvibeKeyInput'),
   openvibeStatus: $id('openvibeStatus'),
@@ -1296,17 +1299,28 @@ function closeCamWindow() {
 /* ---------- Transmissão direta via WHIP (OpenVibe.Live) ---------- */
 
 const WHIP_URL_KEY = 'veloff.whip.url';
+const EMERGENCY_PIN_KEY = 'veloff.emergency.pin';
 
 function setWhipStatus(text) {
   if (el.whipStatus) el.whipStatus.textContent = text;
 }
 
+// Ícone da câmera só aparece com trajeto em andamento (ou transmitindo).
+function updateCamAvailability() {
+  const live = state.whip.phase !== 'idle' && state.whip.phase !== 'error';
+  const available = !!state.activeTrip || live;
+  el.camBtn?.classList.toggle('hidden', !available);
+  if (!available && el.camWindow && !el.camWindow.classList.contains('hidden')) closeCamWindow();
+}
+
 function updateWhipUI() {
+  updateCamAvailability();
   if (!el.whipToggleBtn) return;
   const active = state.whip.phase !== 'idle' && state.whip.phase !== 'error';
   el.whipToggleBtn.textContent = active ? 'PARAR TRANSMISSÃO' : 'INICIAR TRANSMISSÃO';
   el.whipToggleBtn.classList.toggle('is-live', active);
   el.liveBadge?.classList.toggle('hidden', !active);
+  el.liveBanner?.classList.toggle('hidden', !active);
   if (el.whipUrlInput) el.whipUrlInput.disabled = active;
   if (el.whipSourceSelect) el.whipSourceSelect.disabled = active;
 }
@@ -1497,6 +1511,7 @@ async function startWhipBroadcast() {
       const cs = pc.connectionState;
       if (cs === 'connected') {
         state.whip.phase = 'live';
+        startVideoHeartbeat();
         const label = source === 'screen' ? 'tela' : source === 'hud' ? 'câmera + velocímetro' : 'câmera + microfone';
         setWhipStatus(`AO VIVO no OpenVibe · ${label}`);
         updateWhipUI();
@@ -1562,8 +1577,69 @@ async function startWhipBroadcast() {
   }
 }
 
+// Enquanto o vídeo está no ar, avisa o servidor a cada 10 s (o painel admin mostra o aparelho como ao vivo).
+let videoHeartbeatTimer = null;
+function beatVideoStatus(live) {
+  if (!navigator.onLine) return;
+  postVideoStatus(live).catch(() => { /* melhor esforço */ });
+}
+function startVideoHeartbeat() {
+  stopVideoHeartbeat(false);
+  beatVideoStatus(true);
+  videoHeartbeatTimer = setInterval(() => beatVideoStatus(true), 10000);
+  keepScreenAwakeWhileLive();
+}
+function stopVideoHeartbeat(notify = true) {
+  if (videoHeartbeatTimer) clearInterval(videoHeartbeatTimer);
+  videoHeartbeatTimer = null;
+  if (notify) {
+    beatVideoStatus(false);
+    releaseLiveWakeLock();
+  }
+}
+
+// Tela não apaga enquanto transmite com o app aberto (o sistema libera ao sair do app).
+let liveWakeLock = null;
+async function keepScreenAwakeWhileLive() {
+  if (liveWakeLock || !('wakeLock' in navigator)) return;
+  try {
+    liveWakeLock = await navigator.wakeLock.request('screen');
+    liveWakeLock.addEventListener('release', () => { liveWakeLock = null; });
+  } catch {
+    liveWakeLock = null;
+  }
+}
+function releaseLiveWakeLock() {
+  try { liveWakeLock?.release(); } catch { /* ignore */ }
+  liveWakeLock = null;
+}
+
+// Duplo toque na logo: transmissão de emergência, sem abrir a câmera.
+function getEmergencyPin() {
+  try { return localStorage.getItem(EMERGENCY_PIN_KEY) || ''; } catch { return ''; }
+}
+async function startEmergencyLive() {
+  audio.unlock();
+  if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') {
+    showToast('Já está transmitindo');
+    return;
+  }
+  const pin = getEmergencyPin();
+  if (pin && window.prompt('PIN da emergência') !== pin) {
+    showToast('PIN incorreto');
+    return;
+  }
+  if (!(await loadWhipFromServerQuiet())) {
+    showToast('Canal indisponível. Confira placa e chave nas configurações.');
+    return;
+  }
+  if (el.whipSourceSelect?.value === 'screen') el.whipSourceSelect.value = 'camera';
+  startWhipBroadcast();
+}
+
 async function stopWhipBroadcast(reason = '', keepStatus = false) {
   const whip = state.whip;
+  stopVideoHeartbeat(true);
   const pc = whip.pc;
   const resourceUrl = whip.resourceUrl;
   const ownedStream = whip.mediaStream;
@@ -2928,6 +3004,7 @@ async function startTrip() {
 
 function updateModeUI() {
   renderTripHUD();
+  updateCamAvailability();
   if (state.activeTrip) {
     el.speedTap.setAttribute('aria-label', `Velocidade atual. Trajeto ${state.activeTrip.name} em andamento. Toque para abrir controles.`);
   } else {
@@ -3837,6 +3914,33 @@ function bindEvents() {
     if (state.camStream) startCamera();
   });
   el.camCloseBtn.addEventListener('click', closeCamWindow);
+  // Faixa vermelha e logo: tocar na faixa para a transmissão; duplo toque na logo inicia a emergência.
+  el.liveBanner?.addEventListener('click', () => stopWhipBroadcast('usuário'));
+  let brandTapAt = 0;
+  el.brandMark?.addEventListener('click', () => {
+    const now = Date.now();
+    if (now - brandTapAt < 450) {
+      brandTapAt = 0;
+      startEmergencyLive();
+    } else {
+      brandTapAt = now;
+    }
+  });
+  if (el.emergencyPin) {
+    try { el.emergencyPin.value = localStorage.getItem(EMERGENCY_PIN_KEY) || ''; } catch { /* modo privado */ }
+    el.emergencyPin.addEventListener('change', () => {
+      const value = el.emergencyPin.value.trim();
+      try {
+        if (value) localStorage.setItem(EMERGENCY_PIN_KEY, value);
+        else localStorage.removeItem(EMERGENCY_PIN_KEY);
+      } catch { /* modo privado */ }
+      showToast(value ? 'PIN da emergência salvo' : 'PIN da emergência removido');
+    });
+  }
+  document.addEventListener('visibilitychange', () => {
+    // Ao voltar para o app, a tela volta a não apagar durante a transmissão.
+    if (!document.hidden && state.whip.phase === 'live') keepScreenAwakeWhileLive();
+  });
   el.camLiveBtn.addEventListener('click', async () => {
     audio.unlock();
     if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') {

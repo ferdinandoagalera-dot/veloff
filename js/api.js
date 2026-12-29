@@ -122,6 +122,11 @@ export async function ingestChunk(tripId, chunk) {
   });
 }
 
+// Avisa o painel que o vídeo está (ou não) no ar. Melhor esforço: falha em silêncio.
+export async function postVideoStatus(live) {
+  return apiAuth('/api/device/video', { method: 'PUT', body: { live: !!live } });
+}
+
 export async function postLiveState(tripId, state) {
   return apiAuth(`/api/trips/${encodeURIComponent(tripId)}/live`, { method: 'POST', body: state });
 }

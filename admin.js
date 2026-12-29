@@ -19,6 +19,7 @@ const STATUS = {
   paused: ['b-paused', 'PAUSADO'],
   'no-signal': ['b-no-signal', 'SEM SINAL'],
   offline: ['b-offline', 'OFFLINE'],
+  video: ['b-transmitting', 'VÍDEO AO VIVO'],
 };
 
 async function api(path, { method = 'GET', body } = {}) {

@@ -389,6 +389,7 @@ export async function createApp(options = {}) {
   }
 
   // Painel ao vivo: cada placa da frota (e placas desconhecidas que estão transmitindo).
+  const videoBeats = new Map(); // placa -> { at, live } (em memória; aviso do aparelho a cada ~10 s)
   function buildBoard() {
     const now = Date.now();
     const lastSeen = db.lastSeenByPlate();
@@ -396,11 +397,15 @@ export async function createApp(options = {}) {
     for (const t of db.activeTripsWithPlate()) {
       if (!activeByPlate.has(t.plate)) activeByPlate.set(t.plate, t);
     }
+    const videoByPlate = new Map();
+    for (const [plate, beat] of videoBeats) {
+      if (beat.live && now - beat.at < 30000) videoByPlate.set(plate, true);
+    }
     const vehicles = db.listVehicles();
     const known = new Set(vehicles.map((v) => v.plate));
     const entries = [
       ...vehicles.map((v) => ({ plate: v.plate, name: v.name, notes: v.notes, registered: true })),
-      ...[...activeByPlate.keys()]
+      ...[...new Set([...activeByPlate.keys(), ...videoByPlate.keys()])]
         .filter((p) => !known.has(p))
         .map((p) => ({ plate: p, name: '', notes: '', registered: false })),
     ];
@@ -410,13 +415,17 @@ export async function createApp(options = {}) {
         const trip = activeByPlate.get(v.plate) || null;
         const live = trip ? db.getLiveState(trip.id) : null;
         const fresh = !!live && now - (live.updatedAt || 0) < 30000;
+        const video = videoByPlate.get(v.plate) === true;
         let status = 'offline';
         if (trip && fresh && live.status === 'active') status = 'transmitting';
         else if (trip && fresh && live.status === 'paused') status = 'paused';
         else if (trip) status = 'no-signal';
+        // Vídeo no ar sem viagem com telemetria: mostra como transmitindo ao vivo.
+        if (video && (status === 'offline' || status === 'no-signal')) status = 'video';
         return {
           ...v,
           status,
+          video,
           driverName: trip?.driverName || null,
           tripId: trip?.id || null,
           tripName: trip?.name || null,
@@ -568,6 +577,15 @@ export async function createApp(options = {}) {
         streams: (data.managed_streams || []).length,
         limit: data.limit ?? null,
       });
+    }
+
+    // Aparelho avisa que o vídeo (WHIP) está no ar. O vídeo vai direto à OpenVibe; este aviso é só para o painel.
+    if (parts[1] === 'device' && parts[2] === 'video' && method === 'PUT') {
+      const device = authDevice(req);
+      const body = await readJson(req, 1024);
+      const plate = (db.getDeviceInfo(device.id) || {}).plate;
+      if (plate) videoBeats.set(plate, { at: Date.now(), live: body.live === true });
+      return sendJson(res, 200, { ok: true });
     }
 
     if (parts[1] === 'admin') {
