@@ -4383,8 +4383,12 @@ async function init() {
   bindVisibilityRail();
   bindEvents();
   el.tourBtn?.addEventListener('click', () => startTour());
-  // Primeira vez no aparelho: abre o guia depois que a tela estiver pronta.
-  if (!tourSeen()) setTimeout(() => startTour(), 1500);
+  // Primeira vez no aparelho: boas-vindas e, ao fechar, o guia da tela.
+  if (!welcomeSeen()) {
+    setTimeout(() => showWelcome(() => { if (!tourSeen()) setTimeout(() => startTour(), 400); }), 800);
+  } else if (!tourSeen()) {
+    setTimeout(() => startTour(), 1500);
+  }
   updateNet();
   buildTicks();
   refreshSpeedDisplay();
