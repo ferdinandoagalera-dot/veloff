@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v14';
+const CACHE = 'veloff-v15';
 const PRECACHE = [
   './',
   './index.html',
@@ -58,6 +58,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/veloff/api/')) return;
+  // Painel admin sempre da rede: nunca servir uma versão antiga da cache.
+  if (/(^|\/)admin(\.html|\.js)?\/?$/.test(url.pathname)) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(
