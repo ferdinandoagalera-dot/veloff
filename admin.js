@@ -183,9 +183,11 @@ function openWatch(plate) {
       const body = document.getElementById('watchBody');
       if (!body) return;
       if (data.embedUrl) {
+        // O OpenVibe não permite exibir a página do canal dentro de outro site (X-Frame-Options), então abre em outra aba.
         body.innerHTML = `
-          <iframe src="${esc(data.embedUrl)}" allow="autoplay; fullscreen" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000"></iframe>
-          <div style="margin-top:8px;font-size:12px">Se a tela ficar em branco, o OpenVibe bloqueou a exibição aqui: <a href="${esc(data.embedUrl)}" target="_blank" rel="noopener">abrir o canal no OpenVibe</a>.</div>`;
+          <p>A transmissão está ao vivo na OpenVibe.</p>
+          <a class="ghost small" href="${esc(data.embedUrl)}" target="_blank" rel="noopener" style="display:inline-block;padding:10px 14px">▶ Abrir o vídeo no OpenVibe (@${esc(data.channel || '')})</a>
+          <div style="margin-top:8px;font-size:12px">O OpenVibe não deixa mostrar o vídeo dentro deste painel; o link abre o canal em nova aba.</div>`;
       } else if (!data.live) {
         body.innerHTML = `A placa não está ao vivo na OpenVibe agora.${data.channel ? ` Último canal: <a href="https://openvibe.live/@${esc(data.channel)}" target="_blank" rel="noopener">@${esc(data.channel)}</a>.` : ''}`;
       } else {
