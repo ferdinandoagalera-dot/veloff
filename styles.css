@@ -134,6 +134,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 }
 .brand-note span { overflow: hidden; text-overflow: ellipsis; }
 .brand-note b { font-weight: 700; color: #cfd6ff; }
+.brand-mark-img { width: 26px; height: 26px; border-radius: 7px; flex: none; }
 .brand-mark { color: var(--cyan); font-size: 1.25rem; filter: drop-shadow(0 0 8px rgba(0, 245, 255, 0.7)); }
 .brand-name { font-weight: 900; letter-spacing: 0.16em; font-size: 0.98rem; }
 .brand-tag {
