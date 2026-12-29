@@ -4,7 +4,7 @@
   "description": "Velocímetro GPS com trajetos em SQLite, checklist falado, alertas de velocidade e cidade, progresso de rota, exportação TXT/CSV, live e replay.",
   "lang": "pt-BR",
   "dir": "ltr",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

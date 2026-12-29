@@ -155,7 +155,7 @@
 
     <button id="speedTap" class="speed-tap" type="button" aria-label="Velocidade atual. Toque para abrir o trajeto.">
       <span class="gauge-wrap" id="gaugeWrap">
-        <svg id="gauge" class="gauge" viewBox="0 0 320 320" role="img" aria-label="Velocidade atual">
+        <svg id="gauge" class="gauge" viewBox="8 8 304 304" role="img" aria-label="Velocidade atual">
           <defs>
             <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
               <stop offset="0%" stop-color="#00f5ff"/>
@@ -295,16 +295,34 @@
     </div>
   </div>
   <video id="camVideo" class="cam-video" autoplay playsinline muted></video>
+  <canvas id="whipPreviewCanvas" class="cam-canvas hidden" width="1280" height="720" aria-label="Prévia da transmissão"></canvas>
   <div id="camStatus" class="cam-status">Câmera desligada</div>
   <div class="cam-actions-row">
     <button id="camToggleBtn" class="mini-btn" type="button">LIGAR CÂMERA</button>
     <button id="camLiveBtn" class="mini-btn cam-live-btn" type="button">TRANSMITIR ▶</button>
   </div>
   <div id="camServices" class="cam-services hidden">
-    <div class="cam-services-title">Serviços grátis (câmera direto do navegador)</div>
+    <div class="cam-services-title">Transmitir ao vivo — OpenVibe.Live</div>
+    <label class="field compact cam-field">
+      <span>Endereço WHIP (Broadcast → seu stream → método WHIP)</span>
+      <input id="whipUrlInput" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://whip.openvibe.live/whip/...">
+    </label>
+    <label class="field compact cam-field">
+      <span>O que transmitir</span>
+      <select id="whipSourceSelect">
+        <option value="hud">Câmera + velocímetro (HUD)</option>
+        <option value="camera">Câmera + microfone (sem HUD)</option>
+        <option value="screen">Tela / janela (mostra o VELOFF)</option>
+      </select>
+    </label>
+    <div class="cam-actions-row">
+      <button id="whipToggleBtn" class="mini-btn cam-live-btn" type="button">INICIAR TRANSMISSÃO</button>
+    </div>
+    <div id="whipStatus" class="cam-status">Entre na sua conta, abra o Broadcast, copie o endereço WHIP e cole acima.</div>
+    <a class="cam-service-link" href="https://openvibe.live/broadcast" target="_blank" rel="noopener">Abrir painel Broadcast do OpenVibe</a>
     <a class="cam-service-link" href="https://openvibe.live/" target="_blank" rel="noopener">OpenVibe.Live — grátis, grava VOD e envia para YouTube/Twitch</a>
     <a class="cam-service-link" href="https://app.meshcast.io/studio" target="_blank" rel="noopener">Meshcast Studio — grátis, estúdio no navegador com gravação</a>
-    <div class="field-hint">Para ir ao YouTube: crie a transmissão no YouTube Studio, copie a chave e cole no serviço escolhido. O link ao vivo de dados do VELOFF continua funcionando.</div>
+    <div class="field-hint">O endereço WHIP funciona como senha: fica salvo só neste aparelho. Ao transmitir a tela, escolha a aba do VELOFF para mostrar o velocímetro. Para YouTube/Twitch, adicione os destinos no OpenVibe/OpenRe.Stream.</div>
   </div>
 </div>
 

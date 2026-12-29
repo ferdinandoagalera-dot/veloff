@@ -18,6 +18,7 @@
   --speed-color: #f4f7ff;
   --speed-glow: rgba(0, 245, 255, 0.35);
   --vis-scale: 1;
+  --rail-space: 56px;
 }
 
 * { box-sizing: border-box; }
@@ -152,22 +153,22 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .menu-btn:hover { border-color: rgba(0, 245, 255, 0.5); background: rgba(0, 245, 255, 0.08); }
 
 .hud {
-  min-height: calc(100dvh - 60px);
+  min-height: calc(100dvh - 96px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 12px max(66px, env(safe-area-inset-right)) 18px max(66px, env(safe-area-inset-left));
+  gap: 10px;
+  padding: 8px max(var(--rail-space), env(safe-area-inset-right)) 12px max(var(--rail-space), env(safe-area-inset-left));
 }
 
 .speed-stage {
-  width: min(100%, 980px);
+  width: min(100%, 1320px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 6px 0 10px;
+  gap: 10px;
+  padding: 4px 0 6px;
   text-align: center;
 }
 
@@ -212,8 +213,9 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .gauge-wrap {
   position: relative;
   display: block;
-  width: min(100%, 420px);
+  width: min(100%, calc(100dvh - 235px), 1040px);
   margin: 0 auto;
+  container-type: inline-size;
 }
 .gauge { width: 100%; height: auto; display: block; overflow: visible; }
 .gauge-track { fill: none; stroke: rgba(120, 140, 255, 0.16); stroke-width: 14; stroke-linecap: round; }
@@ -247,7 +249,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  padding-bottom: 6px;
+  padding-bottom: clamp(4px, 2.2cqw, 24px);
 }
 
 .speed-value {
@@ -256,6 +258,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   font-variant-numeric: tabular-nums;
   font-weight: 900;
   font-size: calc(clamp(3.6rem, 12vw, 5.6rem) * var(--vis-scale));
+  font-size: calc(29cqw * var(--vis-scale));
   line-height: 0.86;
   letter-spacing: -0.06em;
   padding-left: 0.05em;
@@ -266,26 +269,32 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 }
 
 .speed-unit {
-  margin-top: 5px;
+  margin-top: clamp(4px, 1.1cqw, 10px);
   padding-left: 0.3em;
-  font-size: 0.78rem;
+  font-size: clamp(0.78rem, 2.6cqw, 2.1rem);
   font-weight: 900;
   letter-spacing: 0.3em;
   text-transform: uppercase;
   color: #cfd6ff;
 }
 
-.speed-sub { margin-top: 4px; font-family: var(--font-num); font-size: 0.68rem; letter-spacing: 0.06em; color: var(--muted); }
+.speed-sub {
+  margin-top: clamp(2px, 0.8cqw, 8px);
+  font-family: var(--font-num);
+  font-size: clamp(0.68rem, 1.85cqw, 1.4rem);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
 
 .peak-chip {
-  margin-top: 9px;
-  padding: 4px 11px;
+  margin-top: clamp(4px, 1.4cqw, 14px);
+  padding: clamp(3px, 0.7cqw, 8px) clamp(8px, 1.8cqw, 20px);
   border-radius: 999px;
   border: 1px solid rgba(255, 43, 214, 0.35);
   background: rgba(255, 43, 214, 0.08);
   color: var(--magenta);
   font-family: var(--font-num);
-  font-size: 0.62rem;
+  font-size: clamp(0.62rem, 1.8cqw, 1.35rem);
   font-weight: 700;
   letter-spacing: 0.1em;
   white-space: nowrap;
@@ -739,7 +748,9 @@ body.sun-mode .bg-fx { display: none; }
   top: 64px;
   right: max(10px, env(safe-area-inset-right));
   z-index: 55;
-  width: min(260px, 72vw);
+  width: min(330px, 92vw);
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -753,7 +764,7 @@ body.sun-mode .bg-fx { display: none; }
 .cam-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.14em; color: #cfd6ff; }
 .cam-head-actions { display: flex; gap: 4px; }
 .cam-mini { width: 28px; height: 28px; border-radius: 9px; font-size: 0.78rem; }
-.cam-video {
+.cam-video, .cam-canvas {
   width: 100%;
   aspect-ratio: 3 / 4;
   max-height: 42vh;
@@ -762,10 +773,23 @@ body.sun-mode .bg-fx { display: none; }
   background: #040614;
   border: 1px solid rgba(120, 140, 255, 0.2);
 }
+.cam-canvas { aspect-ratio: 16 / 9; }
 .cam-status { font-size: 0.64rem; color: var(--muted); line-height: 1.4; word-break: break-word; }
 .cam-actions-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .cam-actions-row .mini-btn { flex: 1 1 auto; min-height: 32px; padding: 5px 9px; font-size: 0.62rem; }
 .cam-live-btn { color: #ff8be8; border-color: rgba(255, 43, 214, 0.5); background: rgba(255, 43, 214, 0.1); }
+.cam-live-btn.is-live { color: #ffd7dc; border-color: rgba(255, 59, 85, 0.65); background: rgba(255, 59, 85, 0.22); }
+.cam-field { gap: 4px; font-size: 0.6rem; }
+.cam-field input, .cam-field select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(120, 140, 255, 0.3);
+  background: rgba(3, 6, 20, 0.7);
+  color: var(--text);
+  font-size: 0.66rem;
+}
 .cam-services { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(120, 140, 255, 0.18); }
 .cam-services-title { font-size: 0.56rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
 .cam-service-link {
@@ -951,12 +975,13 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .top-actions .menu-btn { padding: 0 9px; font-size: 0.72rem; }
   .top-actions .icon-btn { width: 36px; height: 36px; }
   #netPill { display: none; }
-  .hud { padding: 8px 58px 12px 58px; min-height: calc(100dvh - 58px); }
-  .speed-stage { gap: 12px; padding: 4px 0 8px; }
-  .speed-value { font-size: calc(clamp(3rem, 16vw, 4.4rem) * var(--vis-scale)); }
-  .gauge-wrap { width: min(100%, 340px); }
+  :root { --rail-space: 48px; }
+  .hud { padding: 6px max(var(--rail-space), env(safe-area-inset-right)) 10px max(var(--rail-space), env(safe-area-inset-left)); min-height: calc(100dvh - 88px); }
+  .speed-stage { gap: 8px; padding: 2px 0 4px; }
+  .speed-value { font-size: calc(clamp(3rem, 16vw, 4.4rem) * var(--vis-scale)); font-size: calc(29cqw * var(--vis-scale)); }
+  .gauge-wrap { width: min(100%, calc(100dvh - 210px)); }
   .trip-strip { padding: 11px 12px; }
-  .visibility-rail, .goal-rail { width: 42px; padding: 8px 0 9px; }
+  .visibility-rail, .goal-rail { width: 38px; padding: 8px 0 9px; }
   .vis-track, .goal-track { height: clamp(120px, 27vh, 220px); }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .config-panel { width: 96vw; top: 54px; }
@@ -980,6 +1005,14 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .sheet-head, .sheet-actions { padding-left: 14px; padding-right: 14px; }
   .editor-row.reminder-row { grid-template-columns: 1fr 1fr 1fr 34px; }
   .detail-actions .btn { flex: 1 1 140px; }
+}
+
+@media (max-height: 560px) {
+  .hud { min-height: 0; padding-top: 4px; padding-bottom: 4px; gap: 6px; }
+  .speed-stage { gap: 4px; padding: 0; }
+  .hud-hint { display: none; }
+  .gauge-wrap { width: min(100%, max(170px, calc(100dvh - 150px)), 1040px); }
+  .topbar { padding-top: 5px; padding-bottom: 5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

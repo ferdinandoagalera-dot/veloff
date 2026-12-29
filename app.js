@@ -79,6 +79,11 @@ const el = {
   camCloseBtn: $id('camCloseBtn'),
   camLiveBtn: $id('camLiveBtn'),
   camServices: $id('camServices'),
+  whipPreviewCanvas: $id('whipPreviewCanvas'),
+  whipUrlInput: $id('whipUrlInput'),
+  whipSourceSelect: $id('whipSourceSelect'),
+  whipToggleBtn: $id('whipToggleBtn'),
+  whipStatus: $id('whipStatus'),
   configPanel: $id('configPanel'),
   configCloseBtn: $id('configCloseBtn'),
   profileNameInput: $id('profileNameInput'),
@@ -265,6 +270,17 @@ const state = {
   kmTodayDay: '',
   camStream: null,
   camFacing: 'environment',
+  whip: {
+    phase: 'idle',
+    source: null,
+    pc: null,
+    resourceUrl: null,
+    mediaStream: null,
+    broadcastStream: null,
+    extraAudio: null,
+    trackEndHandler: null,
+    composer: null,
+  },
   watchId: null,
   wakeLock: null,
   activeTrip: null,
@@ -1037,6 +1053,9 @@ function renderGoalRail() {
 /* ---------- Câmera e transmissão ---------- */
 
 function stopCamera() {
+  if (state.whip.phase !== 'idle' && state.whip.source === 'camera') {
+    stopWhipBroadcast('câmera desligada');
+  }
   if (state.camStream) {
     for (const track of state.camStream.getTracks()) track.stop();
   }
@@ -1050,12 +1069,12 @@ async function startCamera() {
   if (!navigator.mediaDevices?.getUserMedia) {
     el.camStatus.textContent = 'Câmera indisponível neste navegador.';
     showToast('Este navegador não oferece acesso à câmera');
-    return;
+    return false;
   }
   if (!window.isSecureContext) {
     el.camStatus.textContent = 'A câmera exige HTTPS (ou localhost).';
     showToast('Abra o VELOFF em HTTPS para usar a câmera', 3600);
-    return;
+    return false;
   }
   stopCamera();
   try {
@@ -1067,6 +1086,7 @@ async function startCamera() {
     el.camVideo.play().catch(() => {});
     el.camStatus.textContent = `Câmera ligada (${state.camFacing === 'user' ? 'frente' : 'traseira'})`;
     el.camToggleBtn.textContent = 'DESLIGAR CÂMERA';
+    return true;
   } catch (err) {
     state.camStream = null;
     el.camStatus.textContent = err?.name === 'NotAllowedError'
@@ -1075,6 +1095,7 @@ async function startCamera() {
         ? 'Nenhuma câmera encontrada.'
         : `Falha ao abrir a câmera${err?.message ? `: ${err.message}` : ''}.`;
     el.camToggleBtn.textContent = 'LIGAR CÂMERA';
+    return false;
   }
 }
 
@@ -1084,9 +1105,327 @@ function openCamWindow() {
 }
 
 function closeCamWindow() {
+  if (state.whip.phase !== 'idle') stopWhipBroadcast('painel fechado');
   stopCamera();
   el.camWindow.classList.add('hidden');
   el.camServices.classList.add('hidden');
+}
+
+/* ---------- Transmissão direta via WHIP (OpenVibe.Live) ---------- */
+
+const WHIP_URL_KEY = 'veloff.whip.url';
+
+function setWhipStatus(text) {
+  if (el.whipStatus) el.whipStatus.textContent = text;
+}
+
+function updateWhipUI() {
+  if (!el.whipToggleBtn) return;
+  const active = state.whip.phase !== 'idle' && state.whip.phase !== 'error';
+  el.whipToggleBtn.textContent = active ? 'PARAR TRANSMISSÃO' : 'INICIAR TRANSMISSÃO';
+  el.whipToggleBtn.classList.toggle('is-live', active);
+  if (el.whipUrlInput) el.whipUrlInput.disabled = active;
+  if (el.whipSourceSelect) el.whipSourceSelect.disabled = active;
+}
+
+function preferWhipCodecs(transceiver, kind) {
+  try {
+    if (!transceiver.setCodecPreferences || !RTCRtpSender.getCapabilities) return;
+    const caps = RTCRtpSender.getCapabilities(kind);
+    if (!caps?.codecs) return;
+    const wanted = kind === 'video' ? ['video/vp8', 'video/h264'] : ['audio/opus'];
+    const rank = (c) => {
+      const i = wanted.indexOf(String(c.mimeType || '').toLowerCase());
+      return i === -1 ? wanted.length : i;
+    };
+    transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => rank(a) - rank(b)));
+  } catch { /* opcional */ }
+}
+
+async function attachWhipMicrophone(stream) {
+  if (!navigator.mediaDevices?.getUserMedia) return null;
+  try {
+    const audioStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      video: false,
+    });
+    const track = audioStream.getAudioTracks()[0];
+    if (!track) return null;
+    stream.addTrack(track);
+    return track;
+  } catch {
+    return null;
+  }
+}
+
+function createWhipHudComposer(videoEl) {
+  const canvas = el.whipPreviewCanvas || document.createElement('canvas');
+  const W = 1280;
+  const H = 720;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  let stopped = false;
+  let raf = 0;
+
+  const draw = () => {
+    if (stopped || !ctx) return;
+    ctx.fillStyle = '#040614';
+    ctx.fillRect(0, 0, W, H);
+    const vw = videoEl?.videoWidth || 0;
+    const vh = videoEl?.videoHeight || 0;
+    if (videoEl && vw > 0 && vh > 0) {
+      const scale = Math.max(W / vw, H / vh);
+      const dw = vw * scale;
+      const dh = vh * scale;
+      ctx.drawImage(videoEl, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    }
+
+    const grad = ctx.createLinearGradient(0, H * 0.42, 0, H);
+    grad.addColorStop(0, 'rgba(2, 4, 14, 0)');
+    grad.addColorStop(1, 'rgba(2, 4, 14, 0.82)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, H * 0.42, W, H * 0.58);
+
+    const speed = Math.round(clampNum(state.speed.smoothed));
+    const max = Math.round(state.maxSpeed || 0);
+    const color = root.style.getPropertyValue('--speed-color').trim() || '#f4f7ff';
+
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = '900 30px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillStyle = '#00f5ff';
+    ctx.fillText('VELOFF', 36, 30);
+
+    ctx.textAlign = 'right';
+    ctx.font = '800 24px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#ff2bd6';
+    ctx.fillText(`MÁX ${max} km/h`, W - 36, 34);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 28;
+    ctx.fillStyle = color;
+    ctx.font = '900 210px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillText(String(speed), W / 2, H * 0.6);
+    ctx.shadowBlur = 0;
+    ctx.font = '800 36px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillStyle = '#cfd6ff';
+    ctx.fillText('km/h', W / 2, H * 0.84);
+    ctx.restore();
+
+    raf = requestAnimationFrame(draw);
+  };
+  draw();
+
+  const stream = canvas.captureStream(30);
+  return {
+    stream,
+    canvas,
+    stop() {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      for (const track of stream.getTracks()) {
+        try { track.stop(); } catch { /* ignore */ }
+      }
+    },
+  };
+}
+
+async function startWhipBroadcast() {
+  if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') return;
+  const url = String(el.whipUrlInput?.value || '').trim();
+  if (!/^https?:\/\/[^/]+\/whip\/[^/?#]+\/?$/.test(url)) {
+    setWhipStatus('Cole o endereço WHIP completo, ex.: https://whip.openvibe.live/whip/…');
+    showToast('Endereço WHIP inválido');
+    return;
+  }
+  if (!window.RTCPeerConnection) {
+    setWhipStatus('Este navegador não suporta transmissão WebRTC.');
+    return;
+  }
+  if (!window.isSecureContext) {
+    setWhipStatus('A transmissão exige HTTPS (ou localhost).');
+    return;
+  }
+
+  const source = el.whipSourceSelect?.value || 'camera';
+  const whip = state.whip;
+  whip.phase = 'starting';
+  whip.source = source;
+  updateWhipUI();
+  setWhipStatus(source === 'screen' ? 'Escolha a aba ou janela para transmitir…' : 'Preparando câmera e microfone…');
+
+  let stream = null;
+  let ownedStream = false;
+  let extraAudio = null;
+  let trackEndHandler = null;
+  let composer = null;
+  let pc = null;
+  try {
+    if (source === 'screen') {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        throw new Error('Este aparelho/navegador não permite compartilhar a tela.');
+      }
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+      } catch (err) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') throw err;
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+      }
+      ownedStream = true;
+    } else {
+      if (!state.camStream) {
+        const ok = await startCamera();
+        if (!ok || !state.camStream) throw new Error('Não foi possível abrir a câmera.');
+      }
+      if (source === 'hud') {
+        composer = createWhipHudComposer(el.camVideo);
+        stream = new MediaStream();
+        for (const track of composer.stream.getVideoTracks()) stream.addTrack(track);
+        el.camVideo?.classList.add('hidden');
+        el.whipPreviewCanvas?.classList.remove('hidden');
+        ownedStream = true;
+      } else {
+        stream = state.camStream;
+      }
+      extraAudio = await attachWhipMicrophone(stream);
+    }
+
+    whip.mediaStream = ownedStream ? stream : null;
+    whip.broadcastStream = stream;
+    whip.composer = composer;
+    whip.extraAudio = extraAudio;
+    setWhipStatus('Conectando ao OpenVibe.Live…');
+
+    pc = new RTCPeerConnection({ iceServers: [] });
+    whip.pc = pc;
+    for (const track of stream.getTracks()) {
+      const init = { direction: 'sendonly', streams: [stream] };
+      if (track.kind === 'video') init.sendEncodings = [{ maxBitrate: 3000000 }];
+      const transceiver = pc.addTransceiver(track, init);
+      preferWhipCodecs(transceiver, track.kind);
+    }
+
+    pc.addEventListener('connectionstatechange', () => {
+      if (state.whip.pc !== pc) return;
+      const cs = pc.connectionState;
+      if (cs === 'connected') {
+        state.whip.phase = 'live';
+        const label = source === 'screen' ? 'tela' : source === 'hud' ? 'câmera + velocímetro' : 'câmera + microfone';
+        setWhipStatus(`AO VIVO no OpenVibe · ${label}`);
+        updateWhipUI();
+      } else if (cs === 'failed') {
+        stopWhipBroadcast('conexão falhou');
+        setWhipStatus('Falha na conexão WebRTC. Confira internet/UDP e tente novamente.');
+        showToast('Transmissão interrompida');
+      } else if (cs === 'disconnected' && state.whip.phase === 'live') {
+        state.whip.phase = 'connecting';
+        setWhipStatus('Conexão instável — reconectando…');
+        updateWhipUI();
+      }
+    });
+
+    if (source === 'screen') {
+      for (const track of stream.getTracks()) {
+        track.addEventListener('ended', () => {
+          if (state.whip.pc === pc) stopWhipBroadcast('compartilhamento encerrado');
+        }, { once: true });
+      }
+    } else {
+      trackEndHandler = () => {
+        if (state.whip.pc === pc) stopWhipBroadcast('câmera encerrada');
+      };
+      whip.trackEndHandler = trackEndHandler;
+      stream.getVideoTracks()[0]?.addEventListener('ended', trackEndHandler, { once: true });
+    }
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp' },
+      body: pc.localDescription.sdp,
+    });
+    if (resp.status !== 201) {
+      const code = resp.headers.get('X-WHIP-ERROR');
+      let detail = '';
+      try {
+        const data = await resp.json();
+        detail = data?.error || '';
+      } catch { /* resposta sem JSON */ }
+      throw new Error(`WHIP HTTP ${resp.status}${code ? ` (${code})` : ''}${detail ? `: ${detail}` : ''}`);
+    }
+    const location = resp.headers.get('Location');
+    whip.resourceUrl = location ? new URL(location, url).href : null;
+    await pc.setRemoteDescription({ type: 'answer', sdp: await resp.text() });
+    try { localStorage.setItem(WHIP_URL_KEY, url); } catch { /* modo privado */ }
+    whip.phase = 'connecting';
+    updateWhipUI();
+  } catch (err) {
+    await stopWhipBroadcast('erro', true);
+    const name = err?.name;
+    const message = name === 'NotAllowedError'
+      ? 'Permissão negada para câmera, microfone ou tela.'
+      : name === 'AbortError'
+        ? 'Compartilhamento de tela cancelado.'
+        : err?.message || 'Falha ao iniciar a transmissão.';
+    state.whip.phase = 'error';
+    setWhipStatus(message);
+    updateWhipUI();
+    showToast('Não foi possível transmitir');
+  }
+}
+
+async function stopWhipBroadcast(reason = '', keepStatus = false) {
+  const whip = state.whip;
+  const pc = whip.pc;
+  const resourceUrl = whip.resourceUrl;
+  const ownedStream = whip.mediaStream;
+  const broadcastStream = whip.broadcastStream;
+  const extraAudio = whip.extraAudio;
+  const trackEndHandler = whip.trackEndHandler;
+  const composer = whip.composer;
+  const wasActive = Boolean(pc || resourceUrl || whip.phase === 'live' || whip.phase === 'connecting' || whip.phase === 'starting');
+
+  whip.pc = null;
+  whip.resourceUrl = null;
+  whip.mediaStream = null;
+  whip.broadcastStream = null;
+  whip.extraAudio = null;
+  whip.trackEndHandler = null;
+  whip.composer = null;
+  whip.source = null;
+  whip.phase = 'idle';
+
+  if (resourceUrl) {
+    try { await fetch(resourceUrl, { method: 'DELETE', keepalive: true }); } catch { /* sessão já encerrada */ }
+  }
+  if (pc) { try { pc.close(); } catch { /* ignore */ } }
+  if (composer) {
+    try { composer.stop(); } catch { /* ignore */ }
+  }
+  if (el.whipPreviewCanvas) el.whipPreviewCanvas.classList.add('hidden');
+  if (el.camVideo) el.camVideo.classList.remove('hidden');
+  if (extraAudio) {
+    try { broadcastStream?.removeTrack(extraAudio); } catch { /* ignore */ }
+    try { extraAudio.stop(); } catch { /* ignore */ }
+  }
+  if (ownedStream) {
+    for (const track of ownedStream.getTracks()) {
+      if (track === extraAudio) continue;
+      try { track.stop(); } catch { /* ignore */ }
+    }
+  }
+  if (trackEndHandler && state.camStream) {
+    for (const track of state.camStream.getTracks()) track.removeEventListener('ended', trackEndHandler);
+  }
+  if (!keepStatus && wasActive) {
+    setWhipStatus(reason ? `Transmissão encerrada (${reason}).` : 'Transmissão encerrada.');
+  }
+  updateWhipUI();
 }
 
 /* ---------- Sheets ---------- */
@@ -2974,6 +3313,32 @@ function bindEvents() {
   el.camLiveBtn.addEventListener('click', () => {
     el.camServices.classList.toggle('hidden');
   });
+  try {
+    const savedWhipUrl = localStorage.getItem(WHIP_URL_KEY);
+    if (savedWhipUrl && el.whipUrlInput) el.whipUrlInput.value = savedWhipUrl;
+  } catch { /* modo privado */ }
+  if (el.whipUrlInput) {
+    el.whipUrlInput.addEventListener('change', () => {
+      const value = el.whipUrlInput.value.trim();
+      try {
+        if (value) localStorage.setItem(WHIP_URL_KEY, value);
+        else localStorage.removeItem(WHIP_URL_KEY);
+      } catch { /* modo privado */ }
+    });
+  }
+  if (el.whipSourceSelect && !navigator.mediaDevices?.getDisplayMedia) {
+    const screenOption = el.whipSourceSelect.querySelector('option[value="screen"]');
+    if (screenOption) {
+      screenOption.disabled = true;
+      screenOption.textContent += ' (indisponível neste aparelho)';
+    }
+    if (el.whipSourceSelect.value === 'screen') el.whipSourceSelect.value = 'camera';
+  }
+  el.whipToggleBtn?.addEventListener('click', () => {
+    if (state.whip.phase === 'idle' || state.whip.phase === 'error') startWhipBroadcast();
+    else stopWhipBroadcast('usuário');
+  });
+  updateWhipUI();
   el.copyRecordBtn.addEventListener('click', async () => {
     const p = state.maxPos;
     if (!p) return;
@@ -3112,6 +3477,9 @@ function bindEvents() {
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   window.addEventListener('pagehide', () => {
+    if (state.whip.resourceUrl) {
+      fetch(state.whip.resourceUrl, { method: 'DELETE', keepalive: true }).catch(() => {});
+    }
     const trip = state.activeTrip;
     if (!trip) return;
     touchTiming(trip);
