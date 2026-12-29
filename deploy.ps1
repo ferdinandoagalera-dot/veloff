@@ -74,6 +74,7 @@ $archive = Join-Path $env:TEMP ("veloff-deploy-" + [guid]::NewGuid().ToString('N
 $remoteArchive = '/tmp/veloff-deploy-' + [guid]::NewGuid().ToString('N') + '.tar.gz'
 
 try {
+  New-Item -ItemType Directory -Path $stage -Force | Out-Null
   foreach ($item in $items) {
     Copy-Item -LiteralPath (Join-Path $root $item) -Destination (Join-Path $stage $item) -Recurse
   }
