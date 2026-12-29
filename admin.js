@@ -162,7 +162,7 @@ function renderBoard(board) {
 
 // --- Visualização ao vivo dentro do admin ---
 // WebRTC pelo SFU da OpenVibe. O navegador só fala com este servidor (SSE + POST); o servidor fala com a OpenVibe.
-const MEDIASOUP_MODULE = `${APP_BASE}/vendor/mediasoup/mediasoup-client.mjs`;
+const MEDIASOUP_MODULE = `${APP_BASE}/vendor/mediasoup/mediasoup-client.js`;
 let mediasoupModule = null;
 let viewer = null; // só uma visualização por vez
 
