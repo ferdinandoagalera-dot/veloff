@@ -23,6 +23,7 @@ const audio = new AudioAlerts();
 document.addEventListener('pointerdown', (e) => {
   const target = e.target?.closest?.('button, [role="button"], .speed-tap, summary, select');
   if (!target || target.disabled || target.getAttribute('aria-disabled') === 'true') return;
+  muteMicFor(150);
   audio.unlock().then(() => audio.tap());
 }, { passive: true, capture: true });
 const root = document.documentElement;
