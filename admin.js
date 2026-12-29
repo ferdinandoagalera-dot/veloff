@@ -116,13 +116,49 @@ function stopLive() {
   liveTimer = null;
 }
 
+// Aviso sonoro quando uma viatura começa a transmitir. O áudio é liberado no primeiro clique na página.
+let alertCtx = null;
+let knownLive = null; // placas transmitindo na leitura anterior (null = primeira leitura, sem aviso)
+function unlockAlertAudio() {
+  alertCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+  alertCtx.resume?.();
+}
+document.addEventListener('click', unlockAlertAudio, { capture: true });
+function playStartChime() {
+  if (!alertCtx) return;
+  const t = alertCtx.currentTime;
+  [880, 1320, 1760].forEach((freq, i) => {
+    const start = t + i * 0.18;
+    const osc = alertCtx.createOscillator();
+    const gain = alertCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+    osc.connect(gain).connect(alertCtx.destination);
+    osc.start(start);
+    osc.stop(start + 0.4);
+  });
+}
+function transmittingPlates(board) {
+  return new Set((board.vehicles || [])
+    .filter((v) => v.video || v.status === 'transmitting' || v.status === 'video')
+    .map((v) => v.plate));
+}
+
 async function refreshBoard() {
   if (liveBusy) return;
   liveBusy = true;
   try {
     const board = await api('/board');
     renderBoard(board);
-    $('liveInfo').textContent = `Atualizado às ${fmtTime(board.now)} · a cada 3 segundos`;
+    const now = transmittingPlates(board);
+    const started = knownLive ? [...now].filter((p) => !knownLive.has(p)) : [];
+    knownLive = now;
+    if (started.length) playStartChime();
+    $('liveInfo').textContent = `Atualizado às ${fmtTime(board.now)} · a cada 3 segundos`
+      + (started.length ? ` · começou a transmitir: ${started.map(fmtPlate).join(', ')}` : '');
   } catch (err) {
     if (sessionStorage.getItem(TOKEN_KEY)) $('liveInfo').textContent = `Falha ao atualizar: ${err.message}`;
   } finally {

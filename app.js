@@ -108,6 +108,7 @@ const el = {
   brightnessToggle: $id('brightnessToggle'),
   liveBadge: $id('liveBadge'),
   liveBanner: $id('liveBanner'),
+  tourBtn: $id('tourBtn'),
   brandMark: $id('brandMark'),
   emergencyPin: $id('emergencyPin'),
   plateInput: $id('plateInput'),
