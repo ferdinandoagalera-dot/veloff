@@ -181,6 +181,9 @@ function vehicleFromRow(row) {
     // O token nunca sai do servidor completo: o painel só recebe se existe e os 4 últimos caracteres.
     hasOpenvibeToken: !!row.openvibe_token,
     openvibeTokenTail: row.openvibe_token ? row.openvibe_token.slice(-4) : null,
+    // Canal público da OpenVibe (@usuario), salvo na última consulta que o encontrou ao vivo.
+    openvibeChannel: row.openvibe_channel || null,
+    openvibeChannelAt: row.openvibe_channel_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -196,6 +199,8 @@ export function openDb(dbPath) {
     'ALTER TABLE devices ADD COLUMN driver_name TEXT',
     'ALTER TABLE vehicles ADD COLUMN openvibe_token TEXT',
     'ALTER TABLE devices ADD COLUMN openvibe_token TEXT',
+    'ALTER TABLE vehicles ADD COLUMN openvibe_channel TEXT',
+    'ALTER TABLE vehicles ADD COLUMN openvibe_channel_at INTEGER',
   ]) {
     try { db.exec(sql); } catch { /* coluna já existe */ }
   }
@@ -544,6 +549,10 @@ export function openDb(dbPath) {
 
     setVehicleToken(plate, token) {
       stmt.setVehicleToken.run(token, Date.now(), plate);
+    },
+
+    setVehicleChannel(plate, channel) {
+      db.prepare('UPDATE vehicles SET openvibe_channel = ?, openvibe_channel_at = ? WHERE plate = ?').run(channel, Date.now(), plate);
     },
 
     getVehicleToken(plate) {

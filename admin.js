@@ -183,9 +183,13 @@ function openWatch(plate) {
       const body = document.getElementById('watchBody');
       if (!body) return;
       if (data.embedUrl) {
-        body.innerHTML = `<iframe src="${esc(data.embedUrl)}" allow="autoplay; fullscreen" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000"></iframe>`;
+        body.innerHTML = `
+          <iframe src="${esc(data.embedUrl)}" allow="autoplay; fullscreen" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000"></iframe>
+          <div style="margin-top:8px;font-size:12px">Se a tela ficar em branco, o OpenVibe bloqueou a exibição aqui: <a href="${esc(data.embedUrl)}" target="_blank" rel="noopener">abrir o canal no OpenVibe</a>.</div>`;
+      } else if (!data.live) {
+        body.innerHTML = `A placa não está ao vivo na OpenVibe agora.${data.channel ? ` Último canal: <a href="https://openvibe.live/@${esc(data.channel)}" target="_blank" rel="noopener">@${esc(data.channel)}</a>.` : ''}`;
       } else {
-        body.innerHTML = `A OpenVibe não devolveu um endereço de visualização para este canal.<br><span style="font-size:12px">Campos recebidos: ${(data.fields || []).map(esc).join(', ') || 'nenhum'}</span>`;
+        body.innerHTML = `Ao vivo, mas o canal não foi identificado na resposta da OpenVibe.<br><span style="font-size:12px">Campos recebidos: ${(data.fields || []).map(esc).join(', ') || 'nenhum'}</span>`;
       }
     })
     .catch((err) => {

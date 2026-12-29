@@ -310,6 +310,20 @@ function findEmbedUrl(obj) {
   return { url, fields };
 }
 
+// Leitura pública de uma transmissão ao vivo (sem token): devolve o canal (@usuario). Falhas viram null.
+async function openvibePublicStream(sessionId) {
+  try {
+    const res = await fetch(`https://openvibe.live/api/streams/${encodeURIComponent(String(sessionId))}`, {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.stream || null;
+  } catch {
+    return null;
+  }
+}
+
 function cleanText(value, max) {
   return String(value ?? '').trim().slice(0, max);
 }
@@ -498,7 +512,23 @@ export async function createApp(options = {}) {
       const stream = (data.managed_streams || [])[0];
       if (!stream) throw httpError(404, 'A conta OpenVibe não tem canal');
       const found = findEmbedUrl(stream);
-      return sendJson(res, 200, { embedUrl: found.url, fields: found.fields, streams: (data.managed_streams || []).length });
+      // Ao vivo: a leitura pública do stream traz o canal (@usuario). Salva na placa para as próximas vezes.
+      let channel = null;
+      if (stream.is_currently_live && stream.live_session_id) {
+        const session = await openvibePublicStream(stream.live_session_id);
+        channel = session?.channel?.username || null;
+        if (channel) db.setVehicleChannel(plate, channel);
+      }
+      const saved = db.getVehicle(plate)?.openvibeChannel || null;
+      const live = !!stream.is_currently_live;
+      return sendJson(res, 200, {
+        live,
+        channel: live ? channel || saved : saved,
+        // Player: página pública do canal da OpenVibe (só quando está ao vivo).
+        embedUrl: live && (channel || saved) ? `https://openvibe.live/@${encodeURIComponent(channel || saved)}` : null,
+        found: found.url,
+        fields: found.fields,
+      });
     }
 
     if (sub === 'vehicles') {
