@@ -26,6 +26,10 @@ export function showWelcome(onDone) {
       <div class="welcome-kicker">BEM-VINDO</div>
       <h2 id="welcomeTitle" class="welcome-title">VELOFF</h2>
       <p class="welcome-lead">Um velocímetro GPS para o motorista, com registro dos trajetos e transmissão de emergência.</p>
+      <div class="welcome-gps">
+        <span class="welcome-dot" aria-hidden="true"></span>
+        <div><b>Ligue o GPS do celular.</b> Quando o botão <b>GPS</b> da barra fica <b style="color:#8bffd9">verde</b>, o sinal está bom e a velocidade é confiável.</div>
+      </div>
       <ul class="welcome-list">
         <li><b>Velocidade e trajeto.</b> Mostra a velocidade, a distância e o tempo. Funciona sem internet.</li>
         <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta.</li>

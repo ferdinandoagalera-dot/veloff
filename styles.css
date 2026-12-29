@@ -192,6 +192,9 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .welcome-list { margin: 0 0 12px; padding-left: 18px; font-size: 0.86rem; line-height: 1.5; color: #cfd8f5; }
 .welcome-list li { margin-bottom: 6px; }
 .welcome-list b { color: var(--text); }
+.welcome-gps { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(45, 255, 179, 0.08); border: 1px solid rgba(45, 255, 179, 0.35); font-size: 0.86rem; line-height: 1.45; color: #cfd8f5; }
+.welcome-gps b { color: var(--text); }
+.welcome-dot { flex: 0 0 auto; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px rgba(45, 255, 179, 0.85); }
 .welcome-note { margin: 0 0 14px; font-size: 0.8rem; color: #8fa3d6; }
 .welcome-actions { display: flex; justify-content: flex-end; }
 .welcome-go { min-height: 40px; padding: 0 18px; border: 0; border-radius: 12px; color: #050510; font: 800 0.85rem var(--font-num); cursor: pointer; background: linear-gradient(95deg, #00d9e8, #6b6bff 62%, #ff2bd6); }
