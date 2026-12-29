@@ -152,12 +152,51 @@ function renderBoard(board) {
           <div><b>Local</b>${where}</div>
           <div><b>Último sinal</b>${live ? fmtTime(live.updatedAt) : fmtDate(v.lastSeen)}</div>
         </div>
-        ${v.tripId ? `<div style="margin-top:10px"><button class="ghost small" type="button" data-open-trip="${esc(v.tripId)}">Ver trajeto atual</button></div>` : ''}
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          ${v.video || v.status === 'transmitting' ? `<button class="ghost small" type="button" data-watch="${esc(v.plate)}">▶ Ver vídeo</button>` : ''}
+          ${v.tripId ? `<button class="ghost small" type="button" data-open-trip="${esc(v.tripId)}">Ver trajeto atual</button>` : ''}
+        </div>
       </article>`;
   }).join('');
 }
 
+// Modal com o player do canal da OpenVibe (somente leitura).
+function openWatch(plate) {
+  document.getElementById('watchModal')?.remove();
+  const modal = document.createElement('div');
+  modal.id = 'watchModal';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px';
+  modal.innerHTML = `
+    <div class="card" style="width:min(960px,100%)">
+      <div class="row" style="justify-content:space-between">
+        <b>${esc(fmtPlate(plate))} · vídeo ao vivo</b>
+        <button class="ghost small" type="button" data-watch-close>Fechar</button>
+      </div>
+      <div id="watchBody" style="margin-top:12px" class="muted">Carregando…</div>
+    </div>`;
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal || e.target.closest('[data-watch-close]')) modal.remove();
+  });
+  document.body.appendChild(modal);
+  api(`/watch/${encodeURIComponent(plate)}`)
+    .then((data) => {
+      const body = document.getElementById('watchBody');
+      if (!body) return;
+      if (data.embedUrl) {
+        body.innerHTML = `<iframe src="${esc(data.embedUrl)}" allow="autoplay; fullscreen" allowfullscreen style="width:100%;aspect-ratio:16/9;border:0;border-radius:10px;background:#000"></iframe>`;
+      } else {
+        body.innerHTML = `A OpenVibe não devolveu um endereço de visualização para este canal.<br><span style="font-size:12px">Campos recebidos: ${(data.fields || []).map(esc).join(', ') || 'nenhum'}</span>`;
+      }
+    })
+    .catch((err) => {
+      const body = document.getElementById('watchBody');
+      if (body) body.textContent = err.message;
+    });
+}
+
 $('liveGrid').addEventListener('click', (e) => {
+  const watch = e.target.closest('[data-watch]');
+  if (watch) return openWatch(watch.dataset.watch);
   const btn = e.target.closest('[data-open-trip]');
   if (!btn) return;
   document.querySelector('nav [data-tab="trips"]').click();

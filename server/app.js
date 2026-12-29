@@ -291,6 +291,25 @@ async function openvibeManagedStreams(token) {
   return res.json();
 }
 
+// Percorre a resposta da OpenVibe: devolve o primeiro endereço HTTPS que parece player/embed e os nomes dos campos (sem valores secretos).
+function findEmbedUrl(obj) {
+  const fields = [];
+  let url = null;
+  const walk = (value, path) => {
+    if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) walk(v, path ? `${path}.${k}` : k);
+      return;
+    }
+    if (/key|token|secret|password|whip/i.test(path)) return;
+    fields.push(path);
+    if (!url && typeof value === 'string' && /^https:\/\/[^\s]+$/.test(value) && /embed|watch|player|viewer|preview|play/i.test(value)) {
+      url = value;
+    }
+  };
+  walk(obj, '');
+  return { url, fields };
+}
+
 function cleanText(value, max) {
   return String(value ?? '').trim().slice(0, max);
 }
@@ -467,6 +486,20 @@ export async function createApp(options = {}) {
     }
     if (sub === 'me' && method === 'GET') return sendJson(res, 200, { username: session.username });
     if (sub === 'board' && method === 'GET') return sendJson(res, 200, buildBoard());
+
+    // Visualização: lê o canal da OpenVibe da placa e procura um endereço de player/embed na resposta.
+    // Somente leitura: não cria canal e nunca devolve chaves (campos com key/token/secret são ocultados).
+    if (sub === 'watch' && method === 'GET') {
+      const plate = normalizePlate(parts[3] || '');
+      if (!plate) throw httpError(400, 'Placa inválida');
+      const token = db.getVehicleToken(plate);
+      if (!token) throw httpError(404, 'Veículo sem chave OpenVibe cadastrada');
+      const data = await openvibeManagedStreams(token);
+      const stream = (data.managed_streams || [])[0];
+      if (!stream) throw httpError(404, 'A conta OpenVibe não tem canal');
+      const found = findEmbedUrl(stream);
+      return sendJson(res, 200, { embedUrl: found.url, fields: found.fields, streams: (data.managed_streams || []).length });
+    }
 
     if (sub === 'vehicles') {
       if (parts.length === 3 && method === 'GET') return sendJson(res, 200, { vehicles: db.listVehicles() });
