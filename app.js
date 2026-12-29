@@ -3300,9 +3300,13 @@ function maskWhipKey(text) {
   return String(text ?? '').replace(/whip\/[^\s"/?]+/g, (m) => `whip/…${m.slice(-4)}`);
 }
 function showOpenvibeReply(obj) {
-  if (!el.whipReply) return;
-  el.whipReply.textContent = `OpenVibe · ${new Date().toLocaleTimeString('pt-BR')}\n${maskWhipKey(JSON.stringify(obj, null, 2))}`;
-  el.whipReply.classList.remove('hidden');
+  const text = maskWhipKey(JSON.stringify(obj, null, 2));
+  if (el.whipReply) {
+    el.whipReply.textContent = `OpenVibe · ${new Date().toLocaleTimeString('pt-BR')}\n${text}`;
+    el.whipReply.classList.remove('hidden');
+  }
+  // Guarda no servidor (sem chave) para o diagnóstico no painel. Melhor esforço.
+  if (navigator.onLine) apiAuth('/api/device/diag', { method: 'PUT', body: { reply: text } }).catch(() => {});
 }
 
 // Ao clicar em transmitir: consulta a OpenVibe de novo (sem usar o endereço guardado) e mostra a resposta.

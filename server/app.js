@@ -310,15 +310,16 @@ function findEmbedUrl(obj) {
   return { url, fields };
 }
 
-// Leitura pública de uma transmissão ao vivo (sem token): devolve o canal (@usuario). Falhas viram null.
-async function openvibePublicStream(sessionId) {
+// Lista pública de transmissões ao vivo (sem token). Casa a transmissão pelo id da sessão ou do canal gerenciado.
+// Traz o usuário (username) e o preview_url (HLS ao vivo). Falhas viram null.
+async function openvibePublicLive(sessionId, managedStreamId) {
   try {
-    const res = await fetch(`https://openvibe.live/api/streams/${encodeURIComponent(String(sessionId))}`, {
-      signal: AbortSignal.timeout(8000),
-    });
+    const res = await fetch('https://openvibe.live/api/streams', { signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
     const data = await res.json();
-    return data.stream || null;
+    return (data.streams || []).find((s) =>
+      (sessionId && Number(s.id) === Number(sessionId)) ||
+      (managedStreamId && Number(s.managed_stream_id) === Number(managedStreamId))) || null;
   } catch {
     return null;
   }
@@ -423,6 +424,7 @@ export async function createApp(options = {}) {
 
   // Painel ao vivo: cada placa da frota (e placas desconhecidas que estão transmitindo).
   const videoBeats = new Map(); // placa -> { at, live } (em memória; aviso do aparelho a cada ~10 s)
+  const lastDiag = new Map(); // placa -> { at, reply } (último retorno da OpenVibe mostrado no app)
   function buildBoard() {
     const now = Date.now();
     const lastSeen = db.lastSeenByPlate();
@@ -500,6 +502,10 @@ export async function createApp(options = {}) {
     }
     if (sub === 'me' && method === 'GET') return sendJson(res, 200, { username: session.username });
     if (sub === 'board' && method === 'GET') return sendJson(res, 200, buildBoard());
+    if (sub === 'diag' && method === 'GET') {
+      const plate = normalizePlate(parts[3] || '');
+      return sendJson(res, 200, lastDiag.get(plate) || { at: null, reply: null });
+    }
 
     // Visualização: lê o canal da OpenVibe da placa e procura um endereço de player/embed na resposta.
     // Somente leitura: não cria canal e nunca devolve chaves (campos com key/token/secret são ocultados).
@@ -514,9 +520,11 @@ export async function createApp(options = {}) {
       const found = findEmbedUrl(stream);
       // Ao vivo: a leitura pública do stream traz o canal (@usuario). Salva na placa para as próximas vezes.
       let channel = null;
-      if (stream.is_currently_live && stream.live_session_id) {
-        const session = await openvibePublicStream(stream.live_session_id);
-        channel = session?.channel?.username || null;
+      let preview = null;
+      if (stream.is_currently_live) {
+        const session = await openvibePublicLive(stream.live_session_id, stream.id);
+        channel = session?.username || null;
+        preview = session?.preview_url || null;
         if (channel) db.setVehicleChannel(plate, channel);
       }
       const saved = db.getVehicle(plate)?.openvibeChannel || null;
@@ -526,6 +534,7 @@ export async function createApp(options = {}) {
         channel: live ? channel || saved : saved,
         // Player: página pública do canal da OpenVibe (só quando está ao vivo).
         embedUrl: live && (channel || saved) ? `https://openvibe.live/@${encodeURIComponent(channel || saved)}` : null,
+        preview,
         found: found.url,
         fields: found.fields,
       });
@@ -640,6 +649,15 @@ export async function createApp(options = {}) {
         streams: (data.managed_streams || []).length,
         limit: data.limit ?? null,
       });
+    }
+
+    // Retorno da OpenVibe como o app mostrou na tela (diagnóstico). Guardado por placa, em memória.
+    if (parts[1] === 'device' && parts[2] === 'diag' && method === 'PUT') {
+      const device = authDevice(req);
+      const body = await readJson(req, 8192);
+      const plate = (db.getDeviceInfo(device.id) || {}).plate;
+      if (plate) lastDiag.set(plate, { at: Date.now(), reply: body.reply ?? null });
+      return sendJson(res, 200, { ok: true });
     }
 
     // Aparelho avisa que o vídeo (WHIP) está no ar. O vídeo vai direto à OpenVibe; este aviso é só para o painel.
