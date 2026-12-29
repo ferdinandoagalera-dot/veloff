@@ -3200,6 +3200,20 @@ async function saveOpenvibeKey(token) {
   }
 }
 
+// Atualiza o endereço de envio a partir do servidor. Devolve true se conseguiu.
+async function loadWhipFromServerQuiet() {
+  try {
+    const r = await apiAuth('/api/device/whip');
+    if (el.whipUrlInput) el.whipUrlInput.value = r.whipUrl;
+    return true;
+  } catch (err) {
+    // Sem internet ou sem chave: usa o último endereço salvo, se existir.
+    if (el.whipUrlInput?.value.trim()) return true;
+    setWhipStatus(err.message || 'Canal indisponível. Confira a placa e a chave nas configurações.');
+    return false;
+  }
+}
+
 // Busca o endereço de envio do canal (silencioso na abertura do app).
 async function loadWhipFromServer(verbose = false) {
   try {
@@ -3766,8 +3780,18 @@ function bindEvents() {
     if (state.camStream) startCamera();
   });
   el.camCloseBtn.addEventListener('click', closeCamWindow);
-  el.camLiveBtn.addEventListener('click', () => {
-    el.camServices.classList.toggle('hidden');
+  el.camLiveBtn.addEventListener('click', async () => {
+    audio.unlock();
+    if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') {
+      stopWhipBroadcast('transmissão encerrada');
+      return;
+    }
+    // Endereço vem do servidor (chave cadastrada para a placa). Só abre o campo manual se falhar.
+    if (await loadWhipFromServerQuiet()) {
+      startWhipBroadcast();
+    } else {
+      el.camServices.classList.remove('hidden');
+    }
   });
   try {
     const savedWhipUrl = localStorage.getItem(WHIP_URL_KEY);
