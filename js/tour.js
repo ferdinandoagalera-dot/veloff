@@ -33,6 +33,7 @@ export function showWelcome(onDone) {
       <ul class="welcome-list">
         <li><b>Velocidade e trajeto.</b> Mostra a velocidade, a distância e o tempo. Funciona sem internet.</li>
         <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta.</li>
+        <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto e a voz continuam funcionando. Só o registro no portal fica para depois: ele é enviado quando a internet voltar.</li>
         <li><b>Histórico.</b> Cada trajeto fica salvo no aparelho, com o traçado e o resumo.</li>
         <li><b>Avisos por voz.</b> Avisa a velocidade e os marcos do trajeto (pode ser desligado nos ajustes).</li>
         <li><b>Transmissão ao vivo.</b> Com a placa cadastrada, a câmera transmite para o painel de monitoramento. A transmissão para quando você toca em parar.</li>
