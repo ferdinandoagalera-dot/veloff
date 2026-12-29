@@ -148,6 +148,7 @@ const el = {
   liveCheck: $id('liveCheck'),
   startError: $id('startError'),
   startTripBtn: $id('startTripBtn'),
+  startVideoBtn: $id('startVideoBtn'),
   tripSheet: $id('tripSheet'),
   tripSheetKicker: $id('tripSheetKicker'),
   tripSheetTitle: $id('tripSheetTitle'),
@@ -2933,7 +2934,7 @@ function buildReminderConfig() {
   };
 }
 
-async function startTrip() {
+async function startTrip({ withVideo = false } = {}) {
   if (startTripBusy) return;
   if (state.activeTrip) return;
   audio.unlock();
@@ -2945,6 +2946,7 @@ async function startTrip() {
   const wantShare = el.liveCheck.checked;
   startTripBusy = true;
   el.startTripBtn.disabled = true;
+  if (el.startVideoBtn) el.startVideoBtn.disabled = true;
   try {
     const now = Date.now();
     const trip = {
@@ -3021,6 +3023,14 @@ async function startTrip() {
     requestSync(false);
     if (trip.destinationLat != null && trip.destinationLon != null) prepareRoute(trip);
     if (trip.wantShare) ensureShareIfNeeded(trip);
+    // INICIAR + VÍDEO: começa a transmissão junto com o trajeto. O erro só aparece se falhar.
+    if (withVideo && state.whip.phase === 'idle') {
+      if (await fetchWhipFresh()) await startWhipBroadcast();
+      if (state.whip.phase === 'error') {
+        el.startError.textContent = 'Trajeto iniciado, mas o vídeo não começou. Veja o retorno da OpenVibe na câmera.';
+        el.startError.classList.remove('hidden');
+      }
+    }
   } catch (err) {
     state.activeTrip = null;
     el.startError.textContent = err?.message || 'Não foi possível iniciar o trajeto';
@@ -3029,6 +3039,7 @@ async function startTrip() {
   } finally {
     startTripBusy = false;
     el.startTripBtn.disabled = false;
+    if (el.startVideoBtn) el.startVideoBtn.disabled = false;
   }
 }
 
@@ -4038,9 +4049,17 @@ function bindEvents() {
     }
     if (el.whipSourceSelect.value === 'screen') el.whipSourceSelect.value = 'camera';
   }
-  el.whipToggleBtn?.addEventListener('click', () => {
-    if (state.whip.phase === 'idle' || state.whip.phase === 'error') startWhipBroadcast();
-    else stopWhipBroadcast('usuário');
+  el.whipToggleBtn?.addEventListener('click', async () => {
+    if (state.whip.phase === 'idle' || state.whip.phase === 'error') {
+      // Transmitindo: a janela da câmera fecha sozinha (a câmera e a transmissão continuam).
+      // Se falhar, a janela reabre para mostrar o erro.
+      el.camWindow.classList.add('hidden');
+      el.camBtn.setAttribute('aria-expanded', 'false');
+      await startWhipBroadcast();
+      if (state.whip.phase === 'error') openCamWindow();
+    } else {
+      stopWhipBroadcast('usuário');
+    }
   });
   updateWhipUI();
   el.copyRecordBtn.addEventListener('click', async () => {
@@ -4076,7 +4095,8 @@ function bindEvents() {
   el.overlay.addEventListener('click', closeSheets);
   document.querySelectorAll('[data-close-sheet]').forEach((btn) => btn.addEventListener('click', closeSheets));
 
-  el.startTripBtn.addEventListener('click', startTrip);
+  el.startTripBtn.addEventListener('click', () => startTrip());
+  el.startVideoBtn?.addEventListener('click', () => startTrip({ withVideo: true }));
   el.destInput.addEventListener('input', runDestSearch);
   el.destClearBtn.addEventListener('click', () => {
     resetDestSearch();
