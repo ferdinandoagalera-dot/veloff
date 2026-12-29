@@ -3330,11 +3330,7 @@ function maskWhipKey(text) {
 }
 function showOpenvibeReply(obj) {
   const text = maskWhipKey(JSON.stringify(obj, null, 2));
-  if (el.whipReply) {
-    el.whipReply.textContent = `OpenVibe · ${new Date().toLocaleTimeString('pt-BR')}\n${text}`;
-    el.whipReply.classList.remove('hidden');
-  }
-  // Guarda no servidor (sem chave) para o diagnóstico no painel. Melhor esforço.
+  // Não mostra mais na tela: só guarda no servidor (sem chave) para diagnóstico. Melhor esforço.
   if (navigator.onLine) apiAuth('/api/device/diag', { method: 'PUT', body: { reply: text } }).catch(() => {});
 }
 
