@@ -87,7 +87,8 @@ try {
     uncommitted = $dirty
     deployedAt = (Get-Date).ToString('dd/MM/yyyy HH:mm')
   }
-  $build | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage 'build.json') -Encoding UTF8
+  # UTF-8 sem BOM: o navegador não consegue ler JSON com a marca BOM.
+  [System.IO.File]::WriteAllText((Join-Path $stage 'build.json'), ($build | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
 
   & tar.exe -czf $archive -C $stage .
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar arquivo tar.gz' }
