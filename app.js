@@ -29,8 +29,7 @@ const el = {
   historyBtn: $id('historyBtn'),
   settingsBtn: $id('settingsBtn'),
   fullscreenBtn: $id('fullscreenBtn'),
-  gpsPill: $id('gpsPill'),
-  gpsPillText: $id('gpsPillText'),
+  gpsStatusBtn: $id('gpsStatusBtn'),
   cityPill: $id('cityPill'),
   syncPill: $id('syncPill'),
   speedStage: $id('speedStage'),
@@ -413,9 +412,13 @@ function announce(text, { kind = 'alert', interrupt = false } = {}) {
 }
 
 function setGps(status, text) {
-  el.gpsPill.className = `pill pill-btn pill-${status}`;
-  el.gpsPillText.textContent = text;
-  el.gpsPill.title = status === 'err' ? 'Localização com problema — toque para ver como resolver' : 'Estado do GPS — toque para detalhes';
+  const btn = el.gpsStatusBtn;
+  if (!btn) return;
+  const level = status === 'ok' ? 'gps-ok' : status === 'err' ? 'gps-err' : status === 'warn' ? 'gps-warn' : 'gps-idle';
+  btn.classList.remove('gps-ok', 'gps-err', 'gps-warn', 'gps-idle');
+  btn.classList.add(level);
+  btn.title = `${text} — toque para detalhes`;
+  btn.setAttribute('aria-label', `Estado do GPS: ${text}. Toque para detalhes`);
 }
 
 function displaySpeedKmh() {
@@ -2683,7 +2686,7 @@ function onGeoError(err) {
   if (err && err.code === 1) {
     state.geoBlocked = true;
     setGps('err', 'Localização bloqueada');
-    showToast('Toque em "Localização bloqueada" para ver como liberar', 4600);
+    showToast('Toque no ícone GPS no rodapé para ver como liberar', 4600);
     if (state.activeTrip?.status === 'active') pauseTrip('GPS bloqueado — trajeto pausado');
   } else if (err && err.code === 3) {
     setGps('warn', 'GPS sem resposta');
@@ -3759,7 +3762,7 @@ function bindEvents() {
     e.stopPropagation();
     exitFocusMode();
   }, true);
-  el.gpsPill.addEventListener('click', openGeoSheet);
+  el.gpsStatusBtn?.addEventListener('click', openGeoSheet);
   el.geoRetryBtn?.addEventListener('click', retryGeolocation);
   el.speedTestInput?.addEventListener('input', setTestSpeedFromInput);
   el.speedTestInput?.addEventListener('keydown', (e) => {

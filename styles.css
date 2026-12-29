@@ -253,6 +253,25 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   background: linear-gradient(160deg, #00e5f0, #7b5cff 78%);
   box-shadow: 0 0 18px rgba(0, 245, 255, 0.3);
 }
+.func-gps .gps-dot {
+  width: 14px;
+  height: 14px;
+  margin: 1px 0;
+  border-radius: 50%;
+  background: #7c86b5;
+  flex: none;
+  transition: background 0.2s, box-shadow 0.2s, color 0.2s;
+}
+.func-gps.gps-ok { color: #8bffd9; }
+.func-gps.gps-ok .gps-dot { background: var(--ok); box-shadow: 0 0 10px rgba(45, 255, 179, 0.85); }
+.func-gps.gps-err { color: #ff9aaa; }
+.func-gps.gps-err .gps-dot { background: #ff3b55; box-shadow: 0 0 12px rgba(255, 59, 85, 0.9); animation: gpsPulse 1.8s ease-in-out infinite; }
+.func-gps.gps-warn { color: #ffd166; }
+.func-gps.gps-warn .gps-dot { background: #ffd166; box-shadow: 0 0 10px rgba(255, 209, 102, 0.75); }
+@keyframes gpsPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
 
 .appearance-fab {
   position: fixed;
@@ -360,11 +379,11 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   justify-content: center;
   align-items: center;
   gap: 8px 12px;
-  min-height: 30px;
 }
+.hud-status:not(:has(> :not(.hidden))) { display: none; }
 
-.compass-box { display: flex; flex-direction: column; align-items: center; gap: 1px; flex: none; }
-.compass { width: 52px; height: 52px; display: block; }
+.compass-box { display: flex; flex-direction: row; align-items: center; gap: 4px; flex: none; }
+.compass { width: 34px; height: 34px; display: block; }
 .c-ring { fill: rgba(8, 10, 30, 0.55); stroke: rgba(120, 140, 255, 0.3); stroke-width: 1.5; }
 .c-ring-inner { fill: none; stroke: rgba(120, 140, 255, 0.14); stroke-width: 1; stroke-dasharray: 2 3; }
 .c-labels text { font-family: var(--font-ui); font-size: 8px; font-weight: 800; text-anchor: middle; fill: #9aa4d6; }
@@ -768,7 +787,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 }
 @keyframes bannerIn { from { opacity: 0; transform: translateY(6px); } }
 
-.hud-bars { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.hud-bars { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 0 14px; }
 .goal-rail, .visibility-rail {
   width: min(100%, 440px);
   min-height: 34px;
@@ -1540,6 +1559,7 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .gauge-wrap { width: min(100%, calc(100dvh - 380px), 1040px); }
   .trip-strip { padding: 11px 12px; }
   .goal-rail, .visibility-rail { min-height: 32px; padding: 5px 11px; gap: 7px; }
+  .hud-bars { padding: 0 12px; }
   .stats-grid, .data-sheet .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .data-sheet-body { padding-left: 14px; padding-right: 14px; }
   .data-sheet .sheet-head { padding-left: 14px; padding-right: 14px; }

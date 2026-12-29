@@ -30,6 +30,23 @@
     </span>
   </div>
   <div class="top-status">
+    <div class="compass-box">
+      <svg class="compass" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="34" class="c-ring"/>
+        <circle cx="40" cy="40" r="27" class="c-ring-inner"/>
+        <g class="c-labels">
+          <text x="40" y="16" class="c-n">N</text>
+          <text x="68" y="44" class="c-l">L</text>
+          <text x="40" y="72" class="c-s">S</text>
+          <text x="12" y="44" class="c-o">O</text>
+        </g>
+        <g id="compassArrow" class="c-arrow">
+          <path d="M40 21 L47 48 L40 43 L33 48 Z"/>
+        </g>
+        <circle cx="40" cy="40" r="3" class="c-hub"/>
+      </svg>
+      <span id="headingText" class="heading-text">—°</span>
+    </div>
     <span id="netPill" class="pill pill-off">OFFLINE</span>
     <button id="installBtn" class="icon-btn hidden" type="button" title="Instalar aplicativo" aria-label="Instalar aplicativo">⤓</button>
   </div>
@@ -136,26 +153,8 @@
 <main class="hud" id="hud">
   <section class="speed-stage" id="speedStage" aria-label="Velocímetro">
     <div class="hud-status">
-      <button id="gpsPill" class="pill pill-btn pill-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="dot"></span><span id="gpsPillText">Buscando GPS…</span></button>
       <div id="cityPill" class="pill pill-city hidden">—</div>
       <button id="syncPill" class="pill pill-sync hidden" type="button" title="Estado da sincronização">—</button>
-      <div class="compass-box">
-        <svg class="compass" viewBox="0 0 80 80" aria-hidden="true">
-          <circle cx="40" cy="40" r="34" class="c-ring"/>
-          <circle cx="40" cy="40" r="27" class="c-ring-inner"/>
-          <g class="c-labels">
-            <text x="40" y="16" class="c-n">N</text>
-            <text x="68" y="44" class="c-l">L</text>
-            <text x="40" y="72" class="c-s">S</text>
-            <text x="12" y="44" class="c-o">O</text>
-          </g>
-          <g id="compassArrow" class="c-arrow">
-            <path d="M40 21 L47 48 L40 43 L33 48 Z"/>
-          </g>
-          <circle cx="40" cy="40" r="3" class="c-hub"/>
-        </svg>
-        <span id="headingText" class="heading-text">—°</span>
-      </div>
     </div>
 
     <div class="hud-bars">
@@ -520,6 +519,7 @@
   <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
   <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
   <button id="fullscreenBtn" class="func-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia"><span class="func-ico" aria-hidden="true">⛶</span><span class="func-label">Tela</span></button>
+  <button id="gpsStatusBtn" class="func-btn func-gps gps-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="func-ico gps-dot" aria-hidden="true"></span><span class="func-label">GPS</span></button>
 </nav>
 <div class="speed-test" id="speedTest" title="Digite uma velocidade para simular no velocímetro (0 a 999 km/h)">
   <span class="speed-test-label">Teste</span>
