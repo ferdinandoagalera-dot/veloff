@@ -15,7 +15,7 @@ import {
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
-import { startTour, tourSeen } from './js/tour.js';
+import { startTour, tourSeen, showWelcome, welcomeSeen } from './js/tour.js';
 
 const $id = (id) => document.getElementById(id);
 const audio = new AudioAlerts();
