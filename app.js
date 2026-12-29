@@ -3906,6 +3906,11 @@ function bindEvents() {
     if (state.activeTrip) openTripSheet();
     else openStartSheet();
   });
+  // A faixa do trajeto (nome, status, destino) abre os mesmos controles que o número da velocidade.
+  el.tripStrip.addEventListener('click', () => {
+    audio.unlock();
+    if (state.activeTrip) openTripSheet();
+  });
 
   el.historyBtn.addEventListener('click', () => {
     closeSheets();
