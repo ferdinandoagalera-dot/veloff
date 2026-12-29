@@ -95,6 +95,7 @@ const el = {
   configPanel: $id('configPanel'),
   configCloseBtn: $id('configCloseBtn'),
   carStatus: $id('carStatus'),
+  brightnessToggle: $id('brightnessToggle'),
   plateInput: $id('plateInput'),
   openvibeKeyInput: $id('openvibeKeyInput'),
   openvibeStatus: $id('openvibeStatus'),
@@ -241,6 +242,7 @@ const DEFAULT_SETTINGS = {
   liveDefault: true,
   dailyGoalKm: 100,
   dataPanelOpen: false,
+  brightnessShown: false,
   gaugeMax: 200,
   colorBands: { green: 60, orange: 110, magenta: 160 },
 };
@@ -300,6 +302,7 @@ function normalizeSettings(raw) {
     liveDefault: src.liveDefault !== false,
     dailyGoalKm: num(Number(src.dailyGoalKm), 100, 0, 1000),
     dataPanelOpen: src.dataPanelOpen === true,
+    brightnessShown: src.brightnessShown === true,
     gaugeMax: num(Number(src.gaugeMax), 200, 120, 400),
     colorBands: normalizeBands(src.colorBands),
   };
@@ -3171,7 +3174,7 @@ async function saveSettings() {
   applyDataPanelOpen(state.settings.dataPanelOpen, false);
   renderGoalRail();
   closeConfigPanel();
-  syncVehicle();
+  syncVehicle(true);
   const openvibeKey = el.openvibeKeyInput.value.trim();
   if (openvibeKey) {
     el.openvibeKeyInput.value = '';
@@ -3200,9 +3203,12 @@ async function saveOpenvibeKey(token) {
 
 // Atualiza o endereço de envio a partir do servidor. Devolve true se conseguiu.
 async function loadWhipFromServerQuiet() {
+  // Já tem endereço salvo (validado antes): usa direto, sem depender da internet.
+  if (el.whipUrlInput?.value.trim()) return true;
   try {
     const r = await apiAuth('/api/device/whip');
     if (el.whipUrlInput) el.whipUrlInput.value = r.whipUrl;
+    localStorage.setItem(WHIP_URL_KEY, r.whipUrl);
     return true;
   } catch (err) {
     // Sem internet ou sem chave: usa o último endereço salvo, se existir.
@@ -3217,6 +3223,7 @@ async function loadWhipFromServer(verbose = false) {
   try {
     const r = await apiAuth('/api/device/whip');
     if (el.whipUrlInput) el.whipUrlInput.value = r.whipUrl;
+    localStorage.setItem(WHIP_URL_KEY, r.whipUrl);
     setOpenvibeStatus(`Canal pronto: ${r.title || 'transmissão'} (${r.streams} canal(is) na conta)`, true);
   } catch (err) {
     if (verbose) setOpenvibeStatus(err.message || 'Canal indisponível');
@@ -3237,30 +3244,49 @@ async function loadBuildTag() {
   }
 }
 
+// Mostra ou esconde a barra de brilho (botão ☀ no topo). Começa escondida.
+function applyBrightnessShown(show, persist = true) {
+  if (!el.visibilityRail) return;
+  el.visibilityRail.classList.toggle('hidden', !show);
+  el.brightnessToggle?.setAttribute('aria-pressed', show ? 'true' : 'false');
+  if (persist) {
+    state.settings.brightnessShown = show;
+    saveSettingsLocal(state.settings);
+  }
+}
+
 // Ícone de carro: verde = placa cadastrada no sistema, vermelho = não cadastrada.
-const CAR_KEY = 'veloff.vehicle.registered';
+const VEHICLE_KEY = 'veloff.vehicle.state';
+function readVehicleCache() {
+  try { return JSON.parse(localStorage.getItem(VEHICLE_KEY)) || null; } catch { return null; }
+}
 function setCarStatus(registered) {
   if (!el.carStatus) return;
   el.carStatus.classList.toggle('car-ok', registered === true);
   el.carStatus.classList.toggle('car-off', registered !== true);
-  localStorage.setItem(CAR_KEY, registered === true ? '1' : '0');
 }
 
-// Informa ao servidor a placa deste aparelho e atualiza o ícone (sem texto, sem ação).
-async function syncVehicle() {
+// Checa a placa no servidor só quando muda, ao salvar (force) ou ao voltar a conexão.
+// Fora disso usa o último resultado guardado no aparelho, funcionando offline.
+function syncVehicle(force = false) {
+  const plate = state.settings.plate || '';
+  const cache = readVehicleCache();
+  const cachedOk = !!cache && cache.plate === plate && cache.registered === true;
+  if (!force && cache && cache.plate === plate) {
+    setCarStatus(cachedOk);
+    return Promise.resolve();
+  }
   if (!navigator.onLine) {
-    setCarStatus(localStorage.getItem(CAR_KEY) === '1');
-    return;
+    setCarStatus(cachedOk);
+    return Promise.resolve();
   }
-  try {
-    const r = await apiAuth('/api/device/vehicle', {
-      method: 'PUT',
-      body: { plate: state.settings.plate || null },
-    });
-    setCarStatus(r.registered === true);
-  } catch {
-    setCarStatus(localStorage.getItem(CAR_KEY) === '1');
-  }
+  return apiAuth('/api/device/vehicle', { method: 'PUT', body: { plate: plate || null } })
+    .then((r) => {
+      const registered = r.registered === true;
+      localStorage.setItem(VEHICLE_KEY, JSON.stringify({ plate, registered, checkedAt: Date.now() }));
+      setCarStatus(registered);
+    })
+    .catch(() => setCarStatus(cachedOk));
 }
 
 function bindSettingsEditor() {
@@ -4192,7 +4218,14 @@ async function init() {
   if (navigator.onLine) {
     requestSync(false);
     loadBuildTag();
-    ensureDevice().then(() => { syncVehicle(); return loadWhipFromServer(false); }).catch(() => {});
+    applyBrightnessShown(state.settings.brightnessShown, false);
+    el.brightnessToggle?.addEventListener('click', () => applyBrightnessShown(el.visibilityRail.classList.contains('hidden')));
+    // Volta a conexão: revalida placa e canal. Sem internet, o app segue com o que está salvo.
+    window.addEventListener('online', () => { syncVehicle(true); loadWhipFromServer(false); });
+    ensureDevice().then(() => {
+      syncVehicle();
+      if (!localStorage.getItem(WHIP_URL_KEY)) return loadWhipFromServer(false);
+    }).catch(() => {});
   }
   updateSyncStatus();
 
