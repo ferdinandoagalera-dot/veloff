@@ -96,6 +96,7 @@ const el = {
   configCloseBtn: $id('configCloseBtn'),
   carStatus: $id('carStatus'),
   brightnessToggle: $id('brightnessToggle'),
+  liveBadge: $id('liveBadge'),
   plateInput: $id('plateInput'),
   openvibeKeyInput: $id('openvibeKeyInput'),
   openvibeStatus: $id('openvibeStatus'),
@@ -1279,15 +1280,17 @@ async function startCamera() {
 function openCamWindow() {
   el.camWindow.classList.remove('hidden');
   el.camBtn.setAttribute('aria-expanded', 'true');
-  startCamera();
+  // Transmitindo: a câmera já está ligada; não reinicia (isso derrubaria a transmissão).
+  if (state.whip.phase === 'idle' || state.whip.phase === 'error') startCamera();
 }
 
 function closeCamWindow() {
-  if (state.whip.phase !== 'idle') stopWhipBroadcast('painel fechado');
-  stopCamera();
   el.camWindow.classList.add('hidden');
-  el.camServices.classList.add('hidden');
   el.camBtn.setAttribute('aria-expanded', 'false');
+  // Transmitindo: a janela some, mas a câmera e a transmissão continuam (botão ● AO VIVO no topo).
+  if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') return;
+  stopCamera();
+  el.camServices.classList.add('hidden');
 }
 
 /* ---------- Transmissão direta via WHIP (OpenVibe.Live) ---------- */
@@ -1303,6 +1306,7 @@ function updateWhipUI() {
   const active = state.whip.phase !== 'idle' && state.whip.phase !== 'error';
   el.whipToggleBtn.textContent = active ? 'PARAR TRANSMISSÃO' : 'INICIAR TRANSMISSÃO';
   el.whipToggleBtn.classList.toggle('is-live', active);
+  el.liveBadge?.classList.toggle('hidden', !active);
   if (el.whipUrlInput) el.whipUrlInput.disabled = active;
   if (el.whipSourceSelect) el.whipSourceSelect.disabled = active;
 }
@@ -4220,6 +4224,10 @@ async function init() {
     loadBuildTag();
     applyBrightnessShown(state.settings.brightnessShown, false);
     el.brightnessToggle?.addEventListener('click', () => applyBrightnessShown(el.visibilityRail.classList.contains('hidden')));
+    // ● AO VIVO: abre a câmera para ver ou parar a transmissão.
+    el.liveBadge?.addEventListener('click', () => {
+      if (el.camWindow.classList.contains('hidden')) openCamWindow();
+    });
     // Volta a conexão: revalida placa e canal. Sem internet, o app segue com o que está salvo.
     window.addEventListener('online', () => { syncVehicle(true); loadWhipFromServer(false); });
     ensureDevice().then(() => {
