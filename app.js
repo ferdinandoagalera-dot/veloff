@@ -734,6 +734,12 @@ function applyScenario(file) {
   document.querySelectorAll('[data-scenario-choice]').forEach((b) => {
     b.setAttribute('aria-pressed', b.dataset.scenarioChoice === ok ? 'true' : 'false');
   });
+  // Centraliza o cenário escolhido no carrossel (só rola o carrossel, não a página).
+  const track = document.getElementById('scenarioGallery');
+  const sel = track?.querySelector('[aria-pressed="true"]');
+  if (track && sel && track.clientWidth) {
+    track.scrollTo({ left: sel.offsetLeft - (track.clientWidth - sel.offsetWidth) / 2, behavior: 'smooth' });
+  }
 }
 
 function selectScenario(file) {
@@ -742,9 +748,19 @@ function selectScenario(file) {
   saveSettingsLocal(state.settings);
 }
 
+function stepScenario(dir) {
+  const track = document.getElementById('scenarioGallery');
+  if (track) track.scrollBy({ left: dir * track.clientWidth * 0.8, behavior: 'smooth' });
+}
+
 document.getElementById('scenarioGallery')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-scenario-choice]');
   if (btn) selectScenario(btn.dataset.scenarioChoice);
+});
+
+document.querySelector('.scenario-carousel')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-scenario-step]');
+  if (btn) stepScenario(Number(btn.dataset.scenarioStep));
 });
 
 // Abas da folha Aparência: Velocímetros | Cenários.

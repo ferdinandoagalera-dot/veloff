@@ -69,6 +69,10 @@ foreach ($tool in 'ssh', 'scp', 'tar.exe') {
   }
 }
 
+# Cenários de fundo: converte os GIFs novos em WebP e grava scenarios.json antes de copiar o site.
+& (Join-Path $root 'gen-scenarios.ps1') -Root $root
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar os cenários' }
+
 $stage = Join-Path $env:TEMP ("veloff-deploy-" + [guid]::NewGuid().ToString('N'))
 $archive = Join-Path $env:TEMP ("veloff-deploy-" + [guid]::NewGuid().ToString('N') + '.tar.gz')
 $remoteArchive = '/tmp/veloff-deploy-' + [guid]::NewGuid().ToString('N') + '.tar.gz'
@@ -82,15 +86,6 @@ try {
   # Versão publicada (build.json) e histórico de alterações (history.json), gerados a partir do git.
   & (Join-Path $root 'gen-build-info.ps1') -OutDir $stage
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar build.json/history.json' }
-
-  # Cenários de fundo do velocímetro: lista dos GIFs em site/assets/gif (aparece na galeria de aparência).
-  $gifDir = Join-Path $stage 'site\assets\gif'
-  $scenarios = @()
-  if (Test-Path -LiteralPath $gifDir) {
-    $scenarios = @(Get-ChildItem -LiteralPath $gifDir -Filter '*.webp' -File | Sort-Object Name | ForEach-Object { $_.Name })
-  }
-  $scenarioJson = if ($scenarios.Count -gt 0) { ConvertTo-Json -InputObject $scenarios } else { '[]' }
-  [System.IO.File]::WriteAllText((Join-Path $gifDir 'scenarios.json'), $scenarioJson, (New-Object System.Text.UTF8Encoding $false))
 
   & tar.exe -czf $archive -C $stage .
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar arquivo tar.gz' }
