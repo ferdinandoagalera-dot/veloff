@@ -2,6 +2,24 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<script>
+// Entrada: desktop abre o site de apresentação; celular abre o site só na primeira vez e depois vai direto ao velocímetro.
+// O atalho instalado usa ?app=1 e sempre abre o velocímetro.
+(function () {
+  try {
+    if (new URLSearchParams(location.search).get('app') === '1') return;
+    var phone = matchMedia('(pointer: coarse)').matches || innerWidth <= 640;
+    var go = !phone;
+    if (phone) {
+      if (!localStorage.getItem('veloff.site.seen')) {
+        localStorage.setItem('veloff.site.seen', '1');
+        go = true;
+      }
+    }
+    if (go) location.replace('site/');
+  } catch (e) { /* sem storage: abre o velocímetro */ }
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>VELOFF — Velocímetro GPS</title>
 <meta name="description" content="Velocímetro GPS offline com trajetos em SQLite, checklist falado, alertas de cidade, progresso de rota, live e replay.">
