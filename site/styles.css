@@ -951,3 +951,4 @@ body.fx-paused .road, body.fx-paused .drive-mount { animation-play-state: paused
 @media (max-width: 700px) { .stage { padding: 12px 12px 0; } .stage-frame { height: auto; border-radius: 16px; } .stage-frame img { height: auto; max-height: 70vh; object-fit: contain; } }
 body.fx-paused .stage-frame img, body.fx-paused .stage-frame { display: none; }
 @media (prefers-reduced-motion: reduce) { .stage { display: none; } }
+/* Ajuste: GIF do site agora é WebP animado (mesmo visual, arquivo menor). */

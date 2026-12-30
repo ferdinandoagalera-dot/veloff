@@ -87,7 +87,7 @@ try {
   $gifDir = Join-Path $stage 'site\assets\gif'
   $scenarios = @()
   if (Test-Path -LiteralPath $gifDir) {
-    $scenarios = @(Get-ChildItem -LiteralPath $gifDir -Filter '*.gif' | Sort-Object Name | ForEach-Object { $_.Name })
+    $scenarios = @(Get-ChildItem -LiteralPath $gifDir -Filter '*.webp' -File | Sort-Object Name | ForEach-Object { $_.Name })
   }
   $scenarioJson = if ($scenarios.Count -gt 0) { ConvertTo-Json -InputObject $scenarios } else { '[]' }
   [System.IO.File]::WriteAllText((Join-Path $gifDir 'scenarios.json'), $scenarioJson, (New-Object System.Text.UTF8Encoding $false))

@@ -51,7 +51,6 @@
   </div>
   <div class="top-status">
     <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>
-    <button id="aboutBtn" class="about-btn" type="button" aria-label="Sobre o VELOFF" title="Sobre o VELOFF">SOBRE</button>
     <button id="tourBtn" class="icon-btn" type="button" aria-label="Guia da tela" title="Guia da tela" style="width:30px;height:30px;font-size:0.85rem">?</button>
     <button id="brightnessToggle" class="icon-btn" type="button" aria-label="Mostrar ou esconder brilho" aria-pressed="false" title="Brilho" style="width:30px;height:30px;font-size:0.85rem">☀</button>
     <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title="">
@@ -565,10 +564,17 @@
         <button class="font-pick" type="button" data-font-choice="slab" aria-pressed="false" title="Pesada — slab serif larga"><span class="font-sample">88</span><span class="font-name">Pesada</span></button>
       </div>
     </div>
+    <div class="look-tabs" role="tablist" aria-label="Velocímetros e cenários">
+      <button type="button" role="tab" class="look-tab" data-look-tab="gauges" aria-selected="true">Velocímetros</button>
+      <button type="button" role="tab" class="look-tab" data-look-tab="scenarios" aria-selected="false">Cenários</button>
+    </div>
+    <div class="look-panel" data-look-panel="gauges">
     <div class="appearance-block">
       <div class="appearance-label">Modelo do velocímetro</div>
       <div id="gaugeGallery" class="gauge-gallery" role="group" aria-label="Modelos de velocímetro"></div>
     </div>
+    </div>
+    <div class="look-panel" data-look-panel="scenarios" hidden>
     <div class="appearance-block">
       <div class="appearance-label">Cenários de fundo (tela cheia)</div>
       <div id="scenarioCover" class="scenario-cover">
@@ -576,6 +582,7 @@
         <span>Escolha um cenário para o fundo do velocímetro em tela cheia.</span>
       </div>
       <div id="scenarioGallery" class="scenario-gallery" role="group" aria-label="Cenários de fundo"></div>
+    </div>
     </div>
   </div>
 </section>
@@ -595,6 +602,7 @@
   <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
   <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
   <button id="fullscreenBtn" class="func-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia"><span class="func-ico" aria-hidden="true">⛶</span><span class="func-label">Tela</span></button>
+  <button id="aboutBtn" class="func-btn" type="button" title="Sobre o VELOFF" aria-label="Sobre o VELOFF"><span class="func-ico" aria-hidden="true">ℹ</span><span class="func-label">Sobre</span></button>
   <button id="gpsStatusBtn" class="func-btn func-gps gps-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="func-ico gps-dot" aria-hidden="true"></span><span class="func-label">GPS</span></button>
 </nav>
 <div class="speed-test" id="speedTest" title="Digite uma velocidade para simular no velocímetro (0 a 999 km/h)">

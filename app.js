@@ -260,7 +260,7 @@ const DEFAULT_SETTINGS = {
   visibility: 55,
   speedFont: 'digital',
   gaugeStyle: 'neon',
-  gaugeScenario: '',
+  gaugeScenario: null,
   sound: true,
   voice: true,
   volume: 0.8,
@@ -321,7 +321,7 @@ function normalizeSettings(raw) {
     visibility: num(Number(src.visibility), 55, 0, 100),
     speedFont: SPEED_FONT_IDS.includes(src.speedFont) ? src.speedFont : 'digital',
     gaugeStyle: GAUGE_STYLES[src.gaugeStyle] ? src.gaugeStyle : 'neon',
-    gaugeScenario: typeof src.gaugeScenario === 'string' ? src.gaugeScenario.replace(/[^A-Za-z0-9._-]/g, '') : '',
+    gaugeScenario: typeof src.gaugeScenario === 'string' ? src.gaugeScenario.replace(/[^A-Za-z0-9._-]/g, '') : null,
     sound: src.sound !== false,
     voice: src.voice !== false,
     volume: num(Number(src.volume), 0.8, 0, 1),
@@ -674,22 +674,27 @@ function renderGaugeGallery() {
 }
 
 /* ---------- Cenários de fundo do velocímetro (tela cheia) ---------- */
-// Lista gerada pelo deploy a partir de site/assets/gif/*.gif (scenarios.json). Sem a lista: sem cenários.
+// Lista gerada pelo deploy a partir de site/assets/gif/*.webp (scenarios.json). Sem a lista: sem cenários.
+// Thumbs estáticos ficam em site/assets/gif/thumbs/ (mesmo nome de arquivo).
 let scenarioList = [];
 
 function scenarioUrl(file) {
   return `${APP_BASE}/site/assets/gif/${encodeURIComponent(file)}`;
 }
 
+function scenarioThumbUrl(file) {
+  return `${APP_BASE}/site/assets/gif/thumbs/${encodeURIComponent(file)}`;
+}
+
 function scenarioLabel(file) {
-  return file.replace(/\.gif$/i, '').replace(/[-_]+/g, ' ');
+  return file.replace(/\.(webp|gif)$/i, '').replace(/[-_]+/g, ' ');
 }
 
 async function loadScenarios() {
   try {
     const r = await fetch(`${APP_BASE}/site/assets/gif/scenarios.json`, { cache: 'no-store' });
     const list = r.ok ? await r.json() : [];
-    scenarioList = Array.isArray(list) ? list.filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+\.gif$/i.test(f)) : [];
+    scenarioList = Array.isArray(list) ? list.filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+\.webp$/i.test(f)) : [];
   } catch {
     scenarioList = [];
   }
@@ -711,15 +716,19 @@ function renderScenarioGallery() {
   host.innerHTML = options.map((o) => `
     <button class="scenario-option" type="button" data-scenario-choice="${escapeHtml(o.file)}" aria-pressed="false" title="${escapeHtml(o.name)}">
       ${o.file
-        ? `<img src="${escapeHtml(scenarioUrl(o.file))}" alt="" loading="lazy" decoding="async">`
+        ? `<img src="${escapeHtml(scenarioThumbUrl(o.file))}" alt="" loading="lazy" decoding="async">`
         : '<span class="scenario-none" aria-hidden="true">✕</span>'}
       <span class="scenario-name">${escapeHtml(o.name)}</span>
     </button>`).join('');
 }
 
 // Aplica o cenário no fundo. Só o fundo recebe o blur (CSS); o velocímetro fica nítido.
+// null (padrão) = primeiro cenário da lista; '' = sem cenário; nome desconhecido = primeiro cenário.
 function applyScenario(file) {
-  const ok = file && scenarioList.includes(file) ? file : '';
+  let ok;
+  if (file === '') ok = '';
+  else if (file && scenarioList.includes(file)) ok = file;
+  else ok = scenarioList[0] || '';
   document.body.classList.toggle('has-scenario', !!ok);
   document.body.style.setProperty('--scenario', ok ? `url("${scenarioUrl(ok)}")` : 'none');
   document.querySelectorAll('[data-scenario-choice]').forEach((b) => {
@@ -736,6 +745,15 @@ function selectScenario(file) {
 document.getElementById('scenarioGallery')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-scenario-choice]');
   if (btn) selectScenario(btn.dataset.scenarioChoice);
+});
+
+// Abas da folha Aparência: Velocímetros | Cenários.
+document.querySelector('.look-tabs')?.addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-look-tab]');
+  if (!tab) return;
+  const which = tab.dataset.lookTab;
+  document.querySelectorAll('[data-look-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.lookTab === which ? 'true' : 'false'));
+  document.querySelectorAll('[data-look-panel]').forEach((p) => { p.hidden = p.dataset.lookPanel !== which; });
 });
 
 function selectGaugeStyle(styleId) {
