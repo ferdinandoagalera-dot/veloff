@@ -15,6 +15,7 @@
 <link rel="icon" href="../icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <link rel="preload" href="../fonts/oswald-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="manifest" href="../manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -342,6 +343,13 @@
         <h3>Computador</h3>
         <p>Use o ícone de instalar na barra de endereço, no Chrome ou no Edge.</p>
       </article>
+    </div>
+    <div class="install-cta">
+      <button id="installBtn" class="btn btn-primary" type="button" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 3v11.17l3.59-3.58L17 12l-5 5-5-5 1.41-1.41L11 14.17V3h1zM5 19h14v2H5z"/></svg>
+        Instalar no computador
+      </button>
+      <span id="installState" class="install-state" aria-live="polite"></span>
     </div>
     <p class="install-note">O atalho abre direto no velocímetro, sem passar por esta página.</p>
   </div>

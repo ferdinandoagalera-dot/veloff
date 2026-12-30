@@ -307,6 +307,42 @@
   menuBtn.addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
   document.querySelectorAll('.nav-links a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
 
+  /* ---------- Instalar no computador ---------- */
+  // O navegador só oferece a instalação com o service worker controlando a página (escopo /veloff/).
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('../sw.js').catch(() => {});
+    });
+  }
+  const installBtn = $('#installBtn');
+  const installState = $('#installState');
+  let deferredPrompt = null;
+  const showInstall = () => { installBtn.hidden = false; };
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    showInstall();
+  });
+  installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) {
+      installState.textContent = 'Use o ícone de instalar na barra de endereço do navegador.';
+      return;
+    }
+    deferredPrompt.prompt();
+    const choice = await deferredPrompt.userChoice.catch(() => null);
+    deferredPrompt = null;
+    if (choice && choice.outcome === 'accepted') {
+      installState.textContent = 'Pronto: o VELOFF foi para a área de trabalho.';
+      installBtn.hidden = true;
+    } else {
+      installState.textContent = 'Instalação cancelada. Você pode tentar de novo quando quiser.';
+    }
+  });
+  window.addEventListener('appinstalled', () => {
+    installBtn.hidden = true;
+    installState.textContent = 'VELOFF instalado.';
+  });
+
   /* ---------- Pausar animações ---------- */
   const fxBtn = $('#fxBtn');
   fxBtn.addEventListener('click', () => {

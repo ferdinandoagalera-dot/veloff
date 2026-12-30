@@ -1302,7 +1302,7 @@ async function startCamera() {
       ? 'Permissão de câmera negada.'
       : err?.name === 'NotFoundError'
         ? 'Nenhuma câmera encontrada.'
-        : `Falha ao abrir a câmera${err?.message ? `: ${err.message}` : ''}.`;
+        : `Não consegui abrir a câmera${err?.message ? `: ${err.message}` : ''}.`;
     el.camToggleBtn.textContent = 'LIGAR CÂMERA';
     return false;
   }
@@ -1565,7 +1565,7 @@ async function startWhipBroadcast() {
         updateWhipUI();
       } else if (cs === 'failed') {
         stopWhipBroadcast('conexão falhou');
-        setWhipStatus('Falha na conexão WebRTC. Confira internet/UDP e tente novamente.');
+        setWhipStatus('A transmissão não conectou. Confira a internet e tente de novo.');
         showToast('Transmissão interrompida');
       } else if (cs === 'disconnected' && state.whip.phase === 'live') {
         state.whip.phase = 'connecting';
@@ -1620,12 +1620,12 @@ async function startWhipBroadcast() {
       ? 'Permissão negada para câmera, microfone ou tela.'
       : name === 'AbortError'
         ? 'Compartilhamento de tela cancelado.'
-        : err?.message || 'Falha ao iniciar a transmissão.';
+        : err?.message || 'Não consegui começar a transmissão.';
     state.whip.phase = 'error';
     setWhipStatus(message);
     if (name !== 'NotAllowedError' && name !== 'AbortError') showOpenvibeReply({ etapa: 'envio', erro: message });
     updateWhipUI();
-    showToast('Não foi possível transmitir');
+    showToast('Não deu para transmitir agora');
   }
 }
 
@@ -1936,7 +1936,7 @@ function destVoiceErrorText(code) {
     case 'aborted':
       return '';
     default:
-      return `Não foi possível ditar agora${code ? ` (${code})` : ''}. Use o microfone do teclado.`;
+      return `Não consegui usar o microfone agora${code ? ` (${code})` : ''}. Digite o destino pelo teclado.`;
   }
 }
 
@@ -1954,7 +1954,7 @@ function startDestVoice() {
   try {
     rec = new SR();
   } catch {
-    const msg = 'Não foi possível iniciar o ditado por voz neste navegador.';
+    const msg = 'O ditado não abriu neste navegador. Digite o destino.';
     setDestVoiceHint(msg);
     showToast(msg, 3600);
     return;
@@ -2031,7 +2031,7 @@ function startDestVoice() {
     setDestVoiceUI(false);
     const msg = err?.name === 'NotAllowedError'
       ? 'Permissão de microfone negada para o ditado.'
-      : 'Não foi possível iniciar o ditado por voz.';
+      : 'O ditado não abriu. Digite o destino.';
     setDestVoiceHint(msg);
     showToast(msg, 3600);
   }
@@ -2110,7 +2110,7 @@ function openDestVoiceModal(text) {
 }
 
 function showDestVoiceError(msg) {
-  el.destVoiceTitle.textContent = 'Não foi possível localizar';
+  el.destVoiceTitle.textContent = 'Não encontrei o lugar';
   setDestVoiceStatus(msg);
   el.destVoiceConfirmBtn.classList.add('hidden');
   el.destVoiceRetryBtn.disabled = false;
@@ -2134,7 +2134,7 @@ async function locateDestVoice() {
   setDestVoiceStatus(`Localizando “${q}”…`, { spinner: true });
   if (!navigator.onLine) {
     if (seq !== destVoice.seq) return;
-    showDestVoiceError('Sem internet para localizar agora. Verifique a conexão ou digite o destino.');
+    showDestVoiceError('Sem internet no momento. Confira a conexão ou digite o destino.');
     return;
   }
   try {
@@ -2143,7 +2143,7 @@ async function locateDestVoice() {
     renderDestVoiceResults(results);
   } catch {
     if (seq !== destVoice.seq || el.destVoiceModal.classList.contains('hidden')) return;
-    showDestVoiceError('Não foi possível localizar agora. Tente de novo ou digite o destino.');
+    showDestVoiceError('A busca falhou agora. Tente de novo ou digite o destino.');
   }
 }
 
@@ -2222,7 +2222,7 @@ function voiceTripProblem() {
   if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
     return 'Este navegador não tem comando de voz. Digite o destino.';
   }
-  if (!navigator.onLine) return 'Sem internet: o destino por voz precisa de conexão. Digite o destino.';
+  if (!navigator.onLine) return 'Sem internet, não dá para buscar o destino por voz. Digite o destino.';
   return '';
 }
 
@@ -2525,7 +2525,7 @@ async function ensureShareIfNeeded(trip) {
 
 async function createShareNow(trip, hours = 72) {
   if (!navigator.onLine) {
-    showToast('Sem internet para criar o link ao vivo');
+    showToast('Sem internet: o link ao vivo só é criado com conexão.');
     return;
   }
   try {
@@ -2560,13 +2560,13 @@ async function createShareNow(trip, hours = 72) {
     }
     showToast('Link ao vivo criado');
   } catch (err) {
-    showToast(err.network ? 'Sem internet para criar o link' : (err.message || 'Não foi possível criar o link'));
+    showToast(err.network ? 'Sem internet: o link será criado quando a conexão voltar' : (err.message || 'Não consegui criar o link'));
   }
 }
 
 async function revokeShareNow(trip) {
   if (!navigator.onLine) {
-    showToast('Sem internet para cancelar o link');
+    showToast('Sem internet: o link será cancelado quando a conexão voltar');
     return;
   }
   try {
@@ -2600,7 +2600,7 @@ async function revokeShareNow(trip) {
     }
     showToast('Link ao vivo cancelado');
   } catch (err) {
-    showToast(err.network ? 'Sem internet para cancelar o link' : (err.message || 'Não foi possível cancelar o link'));
+    showToast(err.network ? 'Sem internet: o link será cancelado quando a conexão voltar' : (err.message || 'Não consegui cancelar o link'));
   }
 }
 
@@ -2611,7 +2611,7 @@ async function handleShareAction(action, container, trip) {
   } else if (action === 'copy') {
     const input = container.querySelector('input[readonly]');
     const ok = await copyText(input?.value || '');
-    showToast(ok ? 'Link copiado' : 'Não foi possível copiar');
+    showToast(ok ? 'Link copiado' : 'Não consegui copiar');
   } else if (action === 'revoke') {
     await revokeShareNow(trip);
   }
@@ -2678,7 +2678,7 @@ function renderHistorySyncPill(status) {
   el.syncPill.classList.remove('hidden');
   if (status.blocked > 0) {
     el.syncPill.textContent = `ERRO SYNC · ${status.blocked}`;
-    el.syncPill.title = status.error || 'Falha ao enviar bloco';
+    el.syncPill.title = status.error || 'Ainda não enviei; vou tentar de novo sozinho';
   } else if (!state.netOnline) {
     el.syncPill.textContent = `OFFLINE · ${status.pending} na fila`;
     el.syncPill.title = 'Dados salvos em TXT no aparelho; serão enviados ao conectar';
@@ -2789,7 +2789,7 @@ async function flushBuffer(trip = state.activeTrip) {
   } catch {
     state.pendingRecords = batch.concat(state.pendingRecords);
     state.chunkOrder = Math.min(state.chunkOrder, order);
-    showToast('Falha ao salvar bloco local — tentando novamente');
+    showToast('Não consegui salvar no aparelho. Vou tentar de novo.');
     return false;
   } finally {
     state.flushBusy = false;
@@ -2835,7 +2835,7 @@ function requestSync(manual = false) {
   }
   if (!navigator.onLine) {
     updateSyncStatus();
-    if (manual) showToast('Sem internet — dados permanecem no TXT local');
+    if (manual) showToast('Sem internet. Os dados ficam salvos no aparelho.');
     return Promise.resolve({ offline: true, uploaded: 0 });
   }
   state.syncPromise = (async () => {
@@ -2867,13 +2867,13 @@ function requestSync(manual = false) {
         refreshHistoryList().catch(() => {});
       }
       if (manual) {
-        if (res.error) showToast(res.error.network ? 'Sem conexão com o servidor' : (res.error.message || 'Falha na sincronização'));
+        if (res.error) showToast(res.error.network ? 'Sem conexão com o servidor' : (res.error.message || 'Não consegui sincronizar agora'));
         else if (res.uploaded > 0) showToast(`${res.uploaded} bloco(s) enviado(s) ao servidor`);
         else showToast('Tudo sincronizado');
       }
       return res;
     } catch (err) {
-      if (manual) showToast(err.network ? 'Sem conexão com o servidor' : (err.message || 'Falha na sincronização'));
+      if (manual) showToast(err.network ? 'Sem conexão com o servidor' : (err.message || 'Não consegui sincronizar agora'));
       await updateSyncStatus();
       return { uploaded: 0, error: err };
     } finally {
@@ -3428,7 +3428,7 @@ async function startTrip({ withVideo = false } = {}) {
     }
   } catch (err) {
     state.activeTrip = null;
-    el.startError.textContent = err?.message || 'Não foi possível iniciar o trajeto';
+    el.startError.textContent = err?.message || 'Não consegui iniciar o trajeto';
     el.startError.classList.remove('hidden');
     updateModeUI();
   } finally {
@@ -3678,7 +3678,7 @@ async function saveSettings() {
   };
   state.settings = normalizeSettings(next);
   if (!saveSettingsLocal(state.settings)) {
-    el.settingsError.textContent = 'Não foi possível salvar os ajustes neste aparelho.';
+    el.settingsError.textContent = 'Não consegui salvar os ajustes neste aparelho.';
     el.settingsError.classList.remove('hidden');
     return;
   }
@@ -3714,7 +3714,7 @@ async function saveOpenvibeKey(token) {
     setOpenvibeStatus('Chave válida. Buscando o canal…');
     await loadWhipFromServer(true);
   } catch (err) {
-    setOpenvibeStatus(err.message || 'Não foi possível validar a chave');
+    setOpenvibeStatus(err.message || 'Não consegui validar a chave agora');
   }
 }
 
@@ -3997,7 +3997,7 @@ async function openHistoryDetail(id) {
     initDetailMap(data);
   } catch (err) {
     if (state.historyView !== 'detail' || state.historyTripId !== id) return;
-    el.historyBody.innerHTML = `<div class="history-inner"><div class="empty-state">Não foi possível abrir o trajeto.<br>${escapeHtml(err.message || '')}</div></div>`;
+    el.historyBody.innerHTML = `<div class="history-inner"><div class="empty-state">Não consegui abrir este trajeto.<br>${escapeHtml(err.message || '')}</div></div>`;
   }
 }
 
@@ -4166,7 +4166,7 @@ function initDetailMap(data) {
     state.detailMap = map;
     setTimeout(() => { try { map.invalidateSize(); } catch { /* ignore */ } }, 80);
   } catch {
-    container.innerHTML = '<div class="map-fallback">Não foi possível carregar o mapa agora.</div>';
+    container.innerHTML = '<div class="map-fallback">O mapa não carregou agora. Tente abrir de novo.</div>';
   }
 }
 
@@ -4205,7 +4205,7 @@ async function deleteTripRecord(trip, remoteOnly) {
     if (!remoteOnly) await deleteTripLocal(trip.id);
     return true;
   } catch (err) {
-    showToast(err.message || 'Não foi possível excluir');
+    showToast(err.message || 'Não consegui excluir o trajeto');
     return false;
   }
 }
@@ -4219,7 +4219,7 @@ async function handleDetailAction(action, btn) {
   else if (action === 'copy-share') {
     const input = document.getElementById('detailShareInput');
     const ok = await copyText(input?.value || '');
-    showToast(ok ? 'Link copiado' : 'Não foi possível copiar');
+    showToast(ok ? 'Link copiado' : 'Não consegui copiar');
   } else if (action === 'create-share') {
     const hours = Number(document.getElementById('detailShareHours')?.value) || 72;
     btn.disabled = true;
@@ -4460,7 +4460,7 @@ function bindEvents() {
       await navigator.clipboard.writeText(`${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`);
       showToast('Coordenadas copiadas');
     } catch {
-      showToast('Não foi possível copiar as coordenadas');
+      showToast('Não consegui copiar as coordenadas');
     }
   });
   el.fullscreenBtn.addEventListener('click', toggleFullscreen);
@@ -4859,5 +4859,5 @@ async function init() {
 
 init().catch((err) => {
   console.error('[VELOFF] falha ao iniciar', err);
-  showToast('Falha ao iniciar o VELOFF — recarregue a página', 5000);
+  showToast('O VELOFF não abriu direito. Recarregue a página.', 5000);
 });

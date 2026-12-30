@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>VELOFF — Painel da frota</title>
+<title>VELOFF — Painel de veículos</title>
 <style>
   :root { --bg:#05060f; --panel:#0b1028; --line:rgba(120,140,255,.22); --text:#eef2ff; --muted:#8c96c4; --cyan:#00f5ff; --magenta:#ff2bd6; --ok:#2dffb3; --warn:#ffd166; --bad:#ff3b55; }
   * { box-sizing: border-box; }
@@ -55,12 +55,21 @@
   .toolbar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
   .fleet-form { display:grid; grid-template-columns:130px 1fr 1fr 1.3fr 1.3fr auto; gap:8px; align-items:end; margin-bottom:14px; }
   @media (max-width:640px) { .fleet-form { grid-template-columns:1fr; } nav button { padding:6px 8px; font-size:12px; } }
-</style>
+.rec-section { margin-top: 22px; }
+.rec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+.rec-card { display: flex; flex-direction: column; border: 1px solid var(--line, #2a2f3a); border-radius: 10px; overflow: hidden; background: rgba(255,255,255,0.03); }
+.rec-thumb { aspect-ratio: 16 / 9; background: #0b0e14; display: grid; place-items: center; }
+.rec-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.rec-thumb span { font-size: 12px; color: var(--muted, #8a93a6); }
+.rec-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.rec-body b { font-size: 14px; }
+.rec-body .muted { font-size: 12px; }
+
 </head>
 <body>
 
 <section id="login" class="card">
-  <div class="brand" style="margin-bottom:6px">VELOFF <small>Painel da frota</small></div>
+  <div class="brand" style="margin-bottom:6px">VELOFF <small>Painel de veículos</small></div>
   <div class="muted" style="margin-bottom:12px">Entre com o usuário de administrador.</div>
   <form id="loginForm">
     <input id="loginUser" type="text" autocomplete="username" placeholder="Usuário" required>
@@ -73,11 +82,11 @@
 
 <div id="app" class="hidden">
   <header>
-    <span class="brand">VELOFF <small>Painel da frota</small></span>
+    <span class="brand">VELOFF <small>Painel de veículos</small></span>
     <span class="grow"></span>
     <nav>
       <button data-tab="live" class="on">Ao vivo</button>
-      <button data-tab="fleet">Frota</button>
+      <button data-tab="fleet">Veículos</button>
       <button data-tab="trips">Trajetos</button>
     </nav>
     <span id="whoami" class="muted"></span>
@@ -92,13 +101,13 @@
         <span id="liveInfo" class="muted">Atualiza a cada 3 segundos</span>
       </div>
       <div id="liveGrid" class="grid"></div>
-      <p id="liveEmpty" class="muted hidden">Nenhuma placa cadastrada ou transmitindo ainda. Cadastre os veículos na aba Frota.</p>
+      <p id="liveEmpty" class="muted hidden">Nenhum veículo cadastrado ou transmitindo ainda. Cadastre os veículos na aba Veículos.</p>
     </section>
 
     <!-- FROTA -->
     <section id="tab-fleet" class="hidden">
-      <h2>Cadastro da frota</h2>
-      <p class="muted">A placa é o identificador do velocímetro: o aparelho informa a placa nas configurações e o nome do motorista.</p>
+      <h2>Cadastro de veículos</h2>
+      <p class="muted">A placa identifica o veículo. O aparelho informa a placa nas configurações, junto com o nome do motorista.</p>
       <form id="fleetForm" class="card fleet-form">
         <label>Placa<input id="fPlate" type="text" maxlength="8" placeholder="ABC1D23" required></label>
         <label>Veículo<input id="fName" type="text" maxlength="80" placeholder="Ex.: Fiorino branca"></label>
@@ -132,6 +141,15 @@
           </table>
         </div>
         <p id="tripsEmpty" class="muted hidden">Nenhum trajeto encontrado.</p>
+
+        <div id="recSection" class="rec-section">
+          <div class="toolbar">
+            <h2 style="margin:0">Gravações</h2>
+            <a id="galleryLink" class="ghost small" target="_blank" rel="noopener" hidden>Abrir galeria no OpenVibe</a>
+          </div>
+          <p id="recInfo" class="muted">Escolha uma placa para ver as gravações do veículo.</p>
+          <div id="recList" class="rec-grid"></div>
+        </div>
       </div>
       <div id="tripDetail" class="hidden">
         <div class="toolbar">
@@ -140,6 +158,9 @@
         </div>
         <div id="detailStats" class="stats"></div>
         <svg id="routeSvg" class="route" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Traçado do trajeto"></svg>
+        <h2 style="margin-top:16px">Gravações deste trajeto</h2>
+        <div id="detailRec" class="rec-grid"></div>
+        <p id="detailRecEmpty" class="muted hidden">Nenhuma gravação cobre este trajeto.</p>
         <h2 style="margin-top:16px">Eventos</h2>
         <div class="card" style="overflow-x:auto">
           <table>

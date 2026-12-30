@@ -72,7 +72,7 @@ $('loginForm').addEventListener('submit', async (e) => {
       cache: 'no-store',
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Não foi possível entrar');
+    if (!res.ok) throw new Error(data.error || 'Não deu para entrar. Confira o usuário e a senha.');
     sessionStorage.setItem(TOKEN_KEY, data.token);
     $('loginPass').value = '';
     showApp(data.username);
@@ -160,7 +160,7 @@ async function refreshBoard() {
     $('liveInfo').textContent = `Atualizado às ${fmtTime(board.now)} · a cada 3 segundos`
       + (started.length ? ` · começou a transmitir: ${started.map(fmtPlate).join(', ')}` : '');
   } catch (err) {
-    if (sessionStorage.getItem(TOKEN_KEY)) $('liveInfo').textContent = `Falha ao atualizar: ${err.message}`;
+    if (sessionStorage.getItem(TOKEN_KEY)) $('liveInfo').textContent = `Não consegui atualizar agora: ${err.message}`;
   } finally {
     liveBusy = false;
   }
@@ -191,6 +191,7 @@ function renderBoard(board) {
         <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
           ${v.video || v.status === 'transmitting' ? `<button class="ghost small" type="button" data-watch="${esc(v.plate)}">▶ Ver vídeo</button>` : ''}
           ${v.tripId ? `<button class="ghost small" type="button" data-open-trip="${esc(v.tripId)}">Ver trajeto atual</button>` : ''}
+          <button class="ghost small" type="button" data-recordings="${esc(v.plate)}">Gravações</button>
         </div>
       </article>`;
   }).join('');
@@ -236,7 +237,7 @@ async function sendViewer(v, msg) {
   try {
     await api(`/view/${encodeURIComponent(v.plate)}/send`, { method: 'POST', body: msg });
   } catch (err) {
-    if (!v.stopped) setWatchStatus(`Falha na sinalização: ${err.message}`, 'err');
+    if (!v.stopped) setWatchStatus(`A conexão do vídeo falhou: ${err.message}`, 'err');
   }
 }
 
@@ -300,7 +301,7 @@ async function handleViewerMsg(v, msg, video) {
         setWatchStatus('Ao vivo', 'ok');
         video.play().catch(() => setWatchStatus('Ao vivo. Toque no vídeo para ouvir o som.', 'warn'));
       }).catch((err) => {
-        if (!v.stopped) setWatchStatus(`Falha ao receber ${msg.kind}: ${err.message}`, 'err');
+        if (!v.stopped) setWatchStatus(`A conexão do vídeo não respondeu: ${err.message}`, 'err');
       });
       return;
     }
@@ -328,12 +329,12 @@ async function runViewer(v) {
       signal: v.abort.signal,
     });
   } catch (err) {
-    if (!v.stopped) retryViewer(v, `Sem conexão com o servidor (${err.message})`);
+    if (!v.stopped) retryViewer(v, `Sem conexão com o servidor. Tentando de novo…`);
     return;
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    if (!v.stopped) setWatchStatus(data.error || `Erro ${res.status} ao abrir o vídeo.`, res.status === 409 ? 'off' : 'err');
+    if (!v.stopped) setWatchStatus(data.error || `Não consegui abrir o vídeo (erro ${res.status}).`, res.status === 409 ? 'off' : 'err');
     return;
   }
 
@@ -428,13 +429,24 @@ function openWatch(plate) {
 $('liveGrid').addEventListener('click', (e) => {
   const watch = e.target.closest('[data-watch]');
   if (watch) return openWatch(watch.dataset.watch);
+  const rec = e.target.closest('[data-recordings]');
+  if (rec) {
+    // Gravações do veículo: abre a aba Trajetos já filtrada pela placa.
+    document.querySelector('nav [data-tab="trips"]').click();
+    (async () => {
+      if (!fleetCache.length) await loadFleet();
+      $('tripPlate').value = rec.dataset.recordings;
+      loadTrips();
+    })();
+    return;
+  }
   const btn = e.target.closest('[data-open-trip]');
   if (!btn) return;
   document.querySelector('nav [data-tab="trips"]').click();
   openTrip(btn.dataset.openTrip);
 });
 
-/* ---------- Frota ---------- */
+/* ---------- Veículos ---------- */
 
 let fleetCache = [];
 
@@ -549,6 +561,68 @@ async function loadTrips() {
     $('tripsEmpty').textContent = err.message;
     $('tripsEmpty').classList.remove('hidden');
   }
+  loadRecordings(plate);
+}
+
+/* ---------- Gravações (OpenVibe) ---------- */
+
+let recCache = { plate: '', vods: [], galleryUrl: '' };
+
+function fmtDur2(s) {
+  const n = Math.round(Number(s) || 0);
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const sec = String(n % 60).padStart(2, '0');
+  return h ? `${h}h ${String(m).padStart(2, '0')}min` : `${m}:${sec}`;
+}
+
+function recCard(v) {
+  const ready = Boolean(v.playbackUrl);
+  return `
+    <article class="rec-card">
+      <div class="rec-thumb">${v.thumbnail ? `<img src="${esc(v.thumbnail)}" alt="" loading="lazy">` : '<span>sem miniatura</span>'}</div>
+      <div class="rec-body">
+        <b>${esc(v.title)}</b>
+        <span class="muted">${fmtDate(v.createdAt)} · ${fmtDur2(v.durationS)}</span>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">
+          ${ready
+            ? `<a class="ghost small" href="${esc(v.playbackUrl)}" target="_blank" rel="noopener">▶ Assistir</a>`
+            : `<span class="muted">${v.status === 'ready' ? '' : 'Ainda processando na OpenVibe'}</span>`}
+          ${recCache.galleryUrl ? `<a class="ghost small" href="${esc(recCache.galleryUrl)}" target="_blank" rel="noopener">Galeria OpenVibe</a>` : ''}
+        </div>
+      </div>
+    </article>`;
+}
+
+async function loadRecordings(plate) {
+  const list = $('recList');
+  const info = $('recInfo');
+  const gallery = $('galleryLink');
+  if (!plate) {
+    recCache = { plate: '', vods: [], galleryUrl: '' };
+    list.innerHTML = '';
+    info.textContent = 'Escolha uma placa para ver as gravações do veículo.';
+    info.classList.remove('err');
+    gallery.hidden = true;
+    return;
+  }
+  info.textContent = 'Carregando gravações…';
+  info.classList.remove('err');
+  try {
+    const data = await api(`/recordings?plate=${encodeURIComponent(plate)}`);
+    recCache = { plate, vods: data.vods || [], galleryUrl: data.galleryUrl || '' };
+    gallery.href = recCache.galleryUrl;
+    gallery.hidden = false;
+    info.textContent = recCache.vods.length
+      ? `${recCache.vods.length} gravação(ões) da conta OpenVibe deste veículo, pelo horário dos trajetos.`
+      : 'Nenhuma gravação salva na OpenVibe ainda.';
+    list.innerHTML = recCache.vods.map(recCard).join('');
+  } catch (err) {
+    list.innerHTML = '';
+    info.textContent = err.message;
+    info.classList.add('err');
+    gallery.hidden = true;
+  }
 }
 
 $('tripPlate').addEventListener('change', loadTrips);
@@ -595,6 +669,11 @@ async function openTrip(id) {
     $('eventsBody').innerHTML = events.map((ev) => `
       <tr><td>${fmtTime(ev.t)}</td><td>${esc(ev.type)}</td><td class="muted">${describeEvent(ev)}</td></tr>`).join('');
     $('eventsEmpty').classList.toggle('hidden', events.length > 0);
+    // Gravações que cobrem este trajeto (a conta é compartilhada, então filtra pelo horário e pela placa).
+    if (t.plate && recCache.plate !== t.plate) await loadRecordings(t.plate);
+    const mine = recCache.plate === t.plate ? recCache.vods.filter((v) => (v.tripIds || []).includes(t.id)) : [];
+    $('detailRec').innerHTML = mine.map(recCard).join('');
+    $('detailRecEmpty').classList.toggle('hidden', mine.length > 0);
   } catch (err) {
     window.alert(err.message);
   }

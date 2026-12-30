@@ -284,9 +284,9 @@ async function openvibeManagedStreams(token) {
       signal: AbortSignal.timeout(10000),
     });
   } catch {
-    throw httpError(502, 'Não foi possível falar com o OpenVibe agora. Tente de novo.');
+    throw httpError(502, 'A OpenVibe não respondeu agora. Tente de novo em instantes.');
   }
-  if (res.status === 401 || res.status === 403) throw httpError(400, 'Chave OpenVibe recusada. Confira se copiou inteira.');
+  if (res.status === 401 || res.status === 403) throw httpError(400, 'A OpenVibe recusou a chave. Confira se ela foi copiada inteira.');
   if (!res.ok) throw httpError(502, `OpenVibe respondeu com erro ${res.status}`);
   return res.json();
 }
@@ -528,7 +528,7 @@ export async function createApp(options = {}) {
       const username = cleanText(body.username, 60).toLowerCase();
       const admin = username ? db.getAdminByUsername(username) : null;
       if (!admin || !verifyPassword(body.password, admin.pass_hash)) {
-        throw httpError(401, 'Usuário ou senha inválidos');
+        throw httpError(401, 'Usuário ou senha incorretos');
       }
       const token = randomToken(32);
       db.createAdminSession(sha256(token), admin.id, Date.now() + SESSION_MS);
@@ -618,6 +618,54 @@ export async function createApp(options = {}) {
         if (!db.deleteVehicle(plate)) throw httpError(404, 'Veículo não cadastrado');
         return sendJson(res, 200, { ok: true });
       }
+    }
+
+    // Gravações (VOD) da conta OpenVibe da placa. A conta é compartilhada pelas placas, então cada gravação
+    // é ligada aos trajetos da placa pelo horário (com folga de 3 min nas pontas).
+    if (sub === 'recordings' && method === 'GET') {
+      const plate = normalizePlate(url.searchParams.get('plate') || '');
+      if (!plate) throw httpError(400, 'Informe a placa');
+      const token = db.getVehicleToken(plate);
+      if (!token) throw httpError(404, 'Este veículo ainda não tem chave OpenVibe cadastrada');
+      let res;
+      try {
+        res = await fetch('https://openvibe.live/api/vods/mine?limit=100', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(10000),
+        });
+      } catch {
+        throw httpError(502, 'Não consegui consultar as gravações agora. Tente de novo.');
+      }
+      if (res.status === 401 || res.status === 403) throw httpError(400, 'A OpenVibe recusou a chave deste veículo.');
+      if (!res.ok) throw httpError(502, `A OpenVibe respondeu com erro ${res.status}`);
+      const data = await res.json();
+      const trips = db.tripsByPlate(plate);
+      const pad = 180000;
+      const vods = (data.vods || []).map((v) => {
+        const endMs = Date.parse(v.created_at) || 0;
+        const durS = Number(v.duration_seconds ?? v.duration) || 0;
+        const from = endMs - durS * 1000 - pad;
+        const to = endMs + pad;
+        const tripIds = trips
+          .filter((t) => t.startedAt <= to && (t.endedAt || Date.now()) >= from)
+          .map((t) => t.id);
+        return {
+          id: v.id,
+          title: v.title || 'Gravação',
+          createdAt: v.created_at,
+          durationS: durS,
+          status: v.status,
+          thumbnail: v.thumbnail_url || null,
+          playbackUrl: v.status === 'ready' ? (v.playback_url || v.file_url || null) : null,
+          tripIds,
+        };
+      });
+      const channel = db.getVehicle(plate)?.openvibeChannel || null;
+      return sendJson(res, 200, {
+        plate,
+        vods,
+        galleryUrl: channel ? `https://openvibe.live/@${encodeURIComponent(channel)}` : 'https://openvibe.live/dashboard',
+      });
     }
 
     if (sub === 'trips' && method === 'GET') {
@@ -997,7 +1045,7 @@ export async function createApp(options = {}) {
       }
       const status = err.status && Number.isInteger(err.status) ? err.status : 500;
       if (status >= 500) console.error('[veloff]', err);
-      sendError(res, status, status >= 500 ? 'Erro interno do servidor' : err.message);
+      sendError(res, status, status >= 500 ? 'Algo deu errado no servidor. Tente de novo.' : err.message);
     }
   }
 
