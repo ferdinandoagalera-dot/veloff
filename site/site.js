@@ -350,4 +350,22 @@
     fxBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
     fxBtn.textContent = paused ? 'Retomar animações' : 'Pausar animações';
   });
+
+  /* ---------- Banner: entra quando aparece na tela ---------- */
+  const banner = $('.banner');
+  if (banner) {
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            banner.classList.add('is-in');
+            io.disconnect();
+          }
+        }
+      }, { threshold: 0.2 });
+      io.observe(banner);
+    } else {
+      banner.classList.add('is-in');
+    }
+  }
 })();

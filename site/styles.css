@@ -900,3 +900,17 @@ h1, h2, h3 {
   }
   .steps::before { transform: scaleX(1); }
 }
+
+/* Banner da marca (landing): entrada, zoom lento e brilho que passa pela imagem */
+.banner-sec { padding: 8px 0 24px; }
+.banner { position: relative; margin: 0 auto; max-width: 1100px; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); opacity: 0; transform: translateY(32px) scale(0.98); transition: opacity 0.9s ease, transform 1s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.banner.is-in { opacity: 1; transform: none; }
+.banner img { display: block; width: 100%; height: auto; transform-origin: 50% 50%; animation: bannerZoom 18s ease-in-out infinite alternate; }
+.banner::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.2) 50%, transparent 60%); transform: translateX(-100%); animation: bannerShine 6s ease-in-out 1.4s infinite; }
+@keyframes bannerZoom { from { transform: scale(1); } to { transform: scale(1.045); } }
+@keyframes bannerShine { 0% { transform: translateX(-100%); } 45%, 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .banner { opacity: 1; transform: none; transition: none; }
+  .banner img, .banner::after { animation: none; }
+}
+body.fx-paused .banner img, body.fx-paused .banner::after { animation-play-state: paused; }

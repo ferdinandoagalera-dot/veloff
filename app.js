@@ -3131,6 +3131,7 @@ function onPosition(pos) {
   if (kmhRaw < 0.5 && state.speed.smoothed < 5) state.speed.smoothed = 0;
   if (state.speed.smoothed < 0.6) state.speed.smoothed = 0;
   const kmh = state.speed.smoothed;
+  maybeAutoRecord(kmh);
 
   state.geoBlocked = false;
   state.speed.currentAlt = fix.alt;
@@ -3923,6 +3924,37 @@ function showPlateGate(onDone) {
     onDone?.();
   });
   input.focus();
+}
+
+/* ---------- Gravação automática por veículo (fase 3) ---------- */
+// Modo definido no painel admin para a placa. 'destino' é o padrão (só com destino iniciado).
+// Fica em cache para valer sem internet.
+const RECORD_CFG_KEY = 'veloff.record.config';
+let recordConfig = (() => {
+  const base = { recordMode: 'destino', recordStartKmh: 5 };
+  try { return { ...base, ...(JSON.parse(localStorage.getItem(RECORD_CFG_KEY)) || {}) }; } catch { return base; }
+})();
+
+async function refreshRecordConfig() {
+  if (!navigator.onLine) return;
+  try {
+    const c = await apiAuth('/api/device/config');
+    recordConfig = { recordMode: c.recordMode || 'destino', recordStartKmh: Number(c.recordStartKmh) || 5 };
+    localStorage.setItem(RECORD_CFG_KEY, JSON.stringify(recordConfig));
+  } catch { /* sem placa ou sem internet: mantém o último valor */ }
+}
+
+let autoRecordAt = 0;
+// 'sempre' liga a transmissão com o GPS; 'velocidade' liga ao passar do limite. Tenta no máximo uma vez por minuto.
+// 'destino' e 'desligada' não mexem na transmissão.
+function maybeAutoRecord(kmh) {
+  const { recordMode, recordStartKmh } = recordConfig;
+  if (recordMode === 'destino' || recordMode === 'desligada') return;
+  if (recordMode === 'velocidade' && kmh <= recordStartKmh) return;
+  if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') return;
+  if (Date.now() - autoRecordAt < 60000) return;
+  autoRecordAt = Date.now();
+  fetchWhipFresh().then((ok) => { if (ok) startWhipBroadcast(); });
 }
 
 // Checa a placa no servidor só quando muda, ao salvar (force) ou ao voltar a conexão.
@@ -4933,6 +4965,7 @@ async function init() {
   if (!PLATE_RE.test(state.settings.plate || '')) showPlateGate(afterPlate);
   else afterPlate();
   updateNet();
+  refreshRecordConfig();
   buildTicks();
   refreshSpeedDisplay();
   updateCompass();
@@ -4964,7 +4997,7 @@ async function init() {
       if (el.camWindow.classList.contains('hidden')) openCamWindow();
     });
     // Volta a conexão: revalida placa e canal. Sem internet, o app segue com o que está salvo.
-    window.addEventListener('online', () => { syncVehicle(true); loadWhipFromServer(false); });
+    window.addEventListener('online', () => { syncVehicle(true); loadWhipFromServer(false); refreshRecordConfig(); });
     ensureDevice().then(() => {
       syncVehicle();
       if (!localStorage.getItem(WHIP_URL_KEY)) return loadWhipFromServer(false);
