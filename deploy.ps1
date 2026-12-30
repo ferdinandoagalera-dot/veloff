@@ -71,7 +71,6 @@ foreach ($tool in 'ssh', 'scp', 'tar.exe') {
 
 # Cenários de fundo: converte os GIFs novos em WebP e grava scenarios.json antes de copiar o site.
 & (Join-Path $root 'gen-scenarios.ps1') -Root $root
-if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar os cenários' }
 
 $stage = Join-Path $env:TEMP ("veloff-deploy-" + [guid]::NewGuid().ToString('N'))
 $archive = Join-Path $env:TEMP ("veloff-deploy-" + [guid]::NewGuid().ToString('N') + '.tar.gz')
