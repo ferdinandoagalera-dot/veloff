@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v20';
+const CACHE = 'veloff-v22';
 const PRECACHE = [
   './',
   './index.html',
@@ -60,6 +60,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/veloff/api/')) return;
   // Painel admin sempre da rede: nunca servir uma versão antiga da cache.
   if (/(^|\/)admin(\.html|\.js)?\/?$/.test(url.pathname)) return;
+  // Site institucional: sempre da rede e fora da cache do app (o atalho do app abre direto no velocímetro).
+  if (/(^|\/)site(\/|$)/.test(url.pathname)) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

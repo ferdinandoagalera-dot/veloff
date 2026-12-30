@@ -49,7 +49,7 @@ $items = @(
   'live.html', 'live.js', 'live.css',
   'sw.js', 'manifest.webmanifest',
   'js', 'icons', 'vendor', 'fonts',
-  'server', 'server.js', 'package.json', 'README.md'
+  'server', 'server.js', 'package.json', 'README.md', 'site'
 )
 
 $missing = @($items | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_)) })

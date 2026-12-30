@@ -162,6 +162,8 @@ const el = {
   startError: $id('startError'),
   startTripBtn: $id('startTripBtn'),
   startVideoBtn: $id('startVideoBtn'),
+  startSheet: $id('startSheet'),
+  skipDestBtn: $id('skipDestBtn'),
   tripSheet: $id('tripSheet'),
   tripSheetKicker: $id('tripSheetKicker'),
   tripSheetTitle: $id('tripSheetTitle'),
@@ -409,6 +411,8 @@ let bannerTimer = null;
 let lastRecordToast = 0;
 let deferredPrompt = null;
 let startTripBusy = false;
+// "Seguir sem destino": libera os botões de início sem destino escolhido.
+let startSkipDest = false;
 let activeSheetId = null;
 let checklistRun = 0;
 let checklistTimers = [];
@@ -1965,6 +1969,7 @@ function startDestVoice() {
   rec.onstart = () => {
     setDestVoiceUI(true);
     setDestVoiceHint('Ouvindo… fale o destino. Toque no microfone para parar.');
+    if (destVoiceModalOpen()) setDestVoiceStatus('Ouvindo… fale o destino.');
   };
   rec.onresult = (event) => {
     let finalText = '';
@@ -1977,6 +1982,7 @@ function startDestVoice() {
       else interim += `${text} `;
     }
     const shown = `${finalText}${interim}`.trim();
+    if (shown && destVoiceModalOpen()) el.destVoiceText.textContent = shown;
     if (shown) {
       el.destInput.value = shown;
       state.selectedDestination = null;
@@ -1995,7 +2001,12 @@ function startDestVoice() {
     const msg = destVoiceErrorText(event?.error || '');
     if (msg) {
       setDestVoiceHint(msg);
-      showToast(msg, 4200);
+      if (destVoiceModalOpen()) {
+        setDestVoiceStatus(msg);
+        el.destVoiceRetryBtn.disabled = false;
+      } else {
+        showToast(msg, 4200);
+      }
     }
   };
   rec.onend = () => {
@@ -2004,6 +2015,11 @@ function startDestVoice() {
     destVoice.active = false;
     setDestVoiceUI(false);
     if (el.destVoiceHint?.textContent.startsWith('Ouvindo')) setDestVoiceHint('');
+    // Terminou sem ouvir nada: a tela de escuta oferece tentar de novo.
+    if (destVoiceModalOpen() && el.destVoiceTitle.textContent === 'Para onde você vai?') {
+      setDestVoiceStatus('Não ouvi nada. Toque em Falar de novo.');
+      el.destVoiceRetryBtn.disabled = false;
+    }
   };
   try {
     rec.start();
@@ -2066,6 +2082,7 @@ function selectDestination(r) {
   el.destSelected.classList.remove('hidden');
   el.destClearBtn.classList.remove('hidden');
   el.destResults.classList.add('hidden');
+  updateStartActions();
 }
 
 function openDestVoiceModal(text) {
@@ -2151,8 +2168,11 @@ function renderDestVoiceResults(results) {
     small.textContent = r.displayName || '';
     btn.append(b, small);
     btn.addEventListener('click', () => {
+      // Destino escolhido: abre a tela de início com INICIAR e INICIAR + VÍDEO.
       selectDestination(r);
-      closeDestVoiceModal();
+      closeDestVoiceModal({ restoreFocus: false });
+      openSheet('startSheet');
+      updateStartActions();
     });
     el.destVoiceResults.appendChild(btn);
   });
@@ -2162,6 +2182,7 @@ function renderDestVoiceResults(results) {
 function resetDestSearch() {
   stopDestVoice(true);
   closeDestVoiceModal({ restoreFocus: false });
+  updateStartActions();
   state.destResults = [];
   state.selectedDestination = null;
   el.destResults.innerHTML = '';
@@ -2172,18 +2193,126 @@ function resetDestSearch() {
   el.destInput.value = '';
 }
 
-function openStartSheet() {
+// Os botões de início só aparecem depois de ter destino (escolhido, digitado ou "seguir sem destino").
+function updateStartActions() {
+  if (!el.startSheet) return;
+  const hasDest = Boolean(state.selectedDestination || el.destInput.value.trim() || startSkipDest);
+  el.startSheet.classList.toggle('awaiting-dest', !hasDest);
+}
+
+function openStartSheet({ voice = false } = {}) {
   if (state.activeTrip) {
     openTripSheet();
     return;
   }
   el.tripNameInput.value = autoTripName();
+  startSkipDest = false;
   resetDestSearch();
   el.liveCheck.checked = state.settings.liveDefault;
   el.startError.classList.add('hidden');
   el.startError.textContent = '';
   openSheet('startSheet');
+  updateStartActions();
+  if (voice) return;
   setTimeout(() => { try { el.destInput.focus({ preventScroll: true }); } catch { /* ignore */ } }, 120);
+}
+
+// Comando de voz e internet: o destino por voz só funciona com os dois.
+function voiceTripProblem() {
+  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    return 'Este navegador não tem comando de voz. Digite o destino.';
+  }
+  if (!navigator.onLine) return 'Sem internet: o destino por voz precisa de conexão. Digite o destino.';
+  return '';
+}
+
+function destVoiceModalOpen() {
+  return Boolean(el.destVoiceModal) && !el.destVoiceModal.classList.contains('hidden');
+}
+
+// Tela "aguardando o usuário falar": mostra o microfone e espera a fala.
+function openListeningModal() {
+  if (!el.destVoiceModal) return;
+  destVoice.query = '';
+  destVoice.seq += 1;
+  if (destVoice.timer) {
+    clearTimeout(destVoice.timer);
+    destVoice.timer = null;
+  }
+  el.destVoiceModal.classList.remove('hidden');
+  document.body.classList.add('voice-modal-open');
+  el.destVoiceTitle.textContent = 'Para onde você vai?';
+  el.destVoiceText.textContent = 'Fale o destino';
+  el.destVoiceResults.replaceChildren();
+  el.destVoiceResults.classList.add('hidden');
+  el.destVoiceConfirmBtn.classList.add('hidden');
+  el.destVoiceRetryBtn.disabled = true;
+  el.destVoiceRetryBtn.textContent = 'Falar de novo';
+  setDestVoiceStatus('Aguardando você falar…');
+}
+
+// Cancelar o ditado: o usuário digita o destino na tela de início.
+function cancelVoice() {
+  stopDestVoice(true);
+  if (!destVoiceModalOpen()) return;
+  closeDestVoiceModal({ restoreFocus: false });
+  openSheet('startSheet');
+  updateStartActions();
+}
+
+// Fala a pergunta e só então abre o microfone (para o app não ouvir a própria voz).
+function speakThenListen(text) {
+  let started = false;
+  const go = () => {
+    if (started || !destVoiceModalOpen()) return;
+    started = true;
+    startDestVoice();
+  };
+  muteMicFor(text.length * 90 + 600);
+  audio.speak(text, { volume: 1, interrupt: true, onend: go });
+  // Guarda: se a fala não terminar (sem voz no aparelho), o microfone abre mesmo assim.
+  setTimeout(go, text.length * 110 + 1500);
+}
+
+// Toque no número: sem trajeto, abre a escuta do destino. Sem voz ou internet, abre o trajeto digitado.
+function startVoiceTrip() {
+  audio.unlock();
+  if (state.activeTrip) {
+    openTripSheet();
+    return;
+  }
+  const problem = voiceTripProblem();
+  if (problem) {
+    openStartSheet();
+    showToast(problem, 4200);
+    return;
+  }
+  // Prepara os campos do trajeto (nome, compartilhamento) para a tela de início que vem depois do destino.
+  el.tripNameInput.value = autoTripName();
+  startSkipDest = false;
+  resetDestSearch();
+  el.liveCheck.checked = state.settings.liveDefault;
+  el.startError.classList.add('hidden');
+  el.startError.textContent = '';
+  openListeningModal();
+  speakThenListen('Para onde você vai?');
+}
+
+// Ao abrir o app: sem trajeto em andamento, já pergunta o destino (se houver voz e internet).
+function scheduleVoiceStart(tries = 0) {
+  // Espera boas-vindas e guia terminarem; na primeira vez, dá até ~10 s para o guia aparecer.
+  const busy = document.getElementById('welcomeRoot') || document.getElementById('tourRoot');
+  if (busy || (!tourSeen() && tries < 10)) {
+    if (tries < 120) setTimeout(() => scheduleVoiceStart(tries + 1), 1000);
+    return;
+  }
+  if (state.activeTrip || activeSheetId) return;
+  const problem = voiceTripProblem();
+  if (problem) {
+    showToast(problem, 4200);
+    return;
+  }
+  startVoiceTrip();
 }
 
 function renderDestResults(results) {
@@ -2527,7 +2656,7 @@ function renderTripHUD() {
   const trip = state.activeTrip;
   if (!trip) {
     el.tripStrip.classList.add('hidden');
-    el.hudHint.textContent = 'Toque na velocidade para iniciar um trajeto';
+    el.hudHint.textContent = 'Toque na velocidade para ditar o destino e iniciar';
     el.hudHint.classList.remove('hidden');
     return;
   }
@@ -3332,7 +3461,7 @@ function updateModeUI() {
   if (state.activeTrip) {
     el.speedTap.setAttribute('aria-label', `Velocidade atual. Trajeto ${state.activeTrip.name} em andamento. Toque para abrir controles.`);
   } else {
-    el.speedTap.setAttribute('aria-label', 'Velocidade atual. Toque para iniciar um trajeto.');
+    el.speedTap.setAttribute('aria-label', 'Velocidade atual. Toque para ditar o destino e iniciar um trajeto.');
   }
 }
 
@@ -4212,7 +4341,7 @@ function bindEvents() {
   el.speedTap.addEventListener('click', () => {
     audio.unlock();
     if (state.activeTrip) openTripSheet();
-    else openStartSheet();
+    else startVoiceTrip();
   });
   // A faixa do trajeto (nome, status, destino) abre os mesmos controles que o número da velocidade.
   el.tripStrip.addEventListener('click', () => {
@@ -4376,7 +4505,14 @@ function bindEvents() {
 
   el.startTripBtn.addEventListener('click', () => startTrip());
   el.startVideoBtn?.addEventListener('click', () => startTrip({ withVideo: true }));
-  el.destInput.addEventListener('input', runDestSearch);
+  el.destInput.addEventListener('input', () => {
+    runDestSearch();
+    updateStartActions();
+  });
+  el.skipDestBtn?.addEventListener('click', () => {
+    startSkipDest = true;
+    updateStartActions();
+  });
   el.destVoiceBtn?.addEventListener('click', () => {
     if (destVoice.active) {
       stopDestVoice(true);
@@ -4384,13 +4520,14 @@ function bindEvents() {
     }
     startDestVoice();
   });
-  el.destVoiceCloseBtn?.addEventListener('click', () => closeDestVoiceModal());
+  el.destVoiceCloseBtn?.addEventListener('click', () => cancelVoice());
   el.destVoiceModal?.addEventListener('click', (e) => {
-    if (e.target === el.destVoiceModal) closeDestVoiceModal();
+    if (e.target === el.destVoiceModal) cancelVoice();
   });
   el.destVoiceConfirmBtn?.addEventListener('click', () => locateDestVoice());
   el.destVoiceRetryBtn?.addEventListener('click', () => {
-    resetDestSearch();
+    stopDestVoice(true);
+    openListeningModal();
     startDestVoice();
   });
   el.destClearBtn.addEventListener('click', () => {
@@ -4710,6 +4847,7 @@ async function init() {
 
   startWatch();
   state.initialized = true;
+  if (!restored) setTimeout(() => scheduleVoiceStart(0), 1200);
   setInterval(() => { tick().catch(() => {}); }, 500);
 
   if (navigator.onLine) {

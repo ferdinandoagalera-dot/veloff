@@ -4,7 +4,7 @@
 const SEEN_KEY = 'veloff.tour.seen';
 
 export const TOUR_STEPS = [
-  { sel: '#speedTap', title: 'Velocímetro', text: 'Mostra a velocidade atual. Toque nele para iniciar um trajeto ou abrir os controles de um trajeto em andamento.' },
+  { sel: '#speedTap', title: 'Velocímetro', text: 'Mostra a velocidade atual. Toque nele para ditar o destino e iniciar um trajeto, ou para abrir os controles de um trajeto em andamento.' },
   { sel: '#dataPanelBtn', title: 'Dados', text: 'Painel com os números do trajeto: distância, tempo, destino e progresso.' },
   { sel: '#camBtn', title: 'Câmera', text: 'Aparece só com um trajeto em andamento. Mostra a prévia e permite transmitir ao vivo.' },
   { sel: '#historyBtn', title: 'Trajetos', text: 'Lista os trajetos anteriores, com o resumo e o traçado de cada um.' },

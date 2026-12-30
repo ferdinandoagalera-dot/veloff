@@ -33,6 +33,7 @@
   </div>
   <div class="top-status">
     <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>
+    <a id="siteBtn" class="icon-btn" href="./site/" title="Sobre o VELOFF" aria-label="Sobre o VELOFF (abre o site)" style="width:30px;height:30px;font-size:0.85rem;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit;font-weight:800">i</a>
     <button id="tourBtn" class="icon-btn" type="button" aria-label="Guia da tela" title="Guia da tela" style="width:30px;height:30px;font-size:0.85rem">?</button>
     <button id="brightnessToggle" class="icon-btn" type="button" aria-label="Mostrar ou esconder brilho" aria-pressed="false" title="Brilho" style="width:30px;height:30px;font-size:0.85rem">☀</button>
     <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title="">
@@ -250,7 +251,7 @@
       </div>
     </div>
 
-    <div id="hudHint" class="hud-hint">Toque na velocidade para iniciar um trajeto</div>
+    <div id="hudHint" class="hud-hint">Toque na velocidade para ditar o destino e iniciar</div>
     <div id="audioBanner" class="audio-banner hidden" role="status" aria-live="polite"></div>
   </section>
 </main>
@@ -450,9 +451,18 @@
 
     <div id="startError" class="form-error hidden"></div>
   </div>
-  <div class="sheet-actions" style="display:flex;flex-direction:column;gap:8px">
-    <button id="startTripBtn" class="btn btn-primary btn-wide" type="button">INICIAR</button>
-    <button id="startVideoBtn" class="btn btn-ghost btn-wide" type="button" title="Inicia o trajeto e a transmissão ao vivo">INICIAR + VÍDEO</button>
+  <div class="sheet-actions start-footer">
+    <div class="start-actions">
+      <button id="startTripBtn" class="start-btn start-btn-main" type="button">
+        <span class="start-btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.9-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg></span>
+        <span>INICIAR</span>
+      </button>
+      <button id="startVideoBtn" class="start-btn start-btn-video" type="button" title="Inicia o trajeto e a transmissão ao vivo">
+        <span class="start-btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M4 6h10a2 2 0 0 1 2 2v1.3l3.4-2.2A1 1 0 0 1 21 8v8a1 1 0 0 1-1.6.8L16 14.7V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></svg></span>
+        <span>INICIAR + VÍDEO</span>
+      </button>
+    </div>
+    <button id="skipDestBtn" class="skip-dest-btn" type="button">Seguir sem destino</button>
   </div>
 </section>
 

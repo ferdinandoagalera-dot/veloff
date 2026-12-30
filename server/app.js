@@ -925,6 +925,8 @@ export async function createApp(options = {}) {
     else if (/^\/live\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) relPath = '/live.html';
     else if (url.pathname === '/admin' || url.pathname === '/admin/') relPath = '/admin.html';
     else relPath = decodeURIComponent(url.pathname);
+    // Pasta com barra no fim (ex.: /site/) abre o index.html dela, como o DirectoryIndex do Apache em produção.
+    if (relPath.endsWith('/')) relPath += 'index.html';
 
     const normalized = path.posix.normalize(relPath);
     if (!normalized.startsWith('/') || normalized.includes('..') || normalized.includes('\0')) {

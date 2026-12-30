@@ -1165,6 +1165,85 @@ body.checklist-open { overflow: hidden; }
 .sheet-actions { padding: 11px 18px 16px; border-top: 1px solid rgba(120, 140, 255, 0.14); display: flex; gap: 9px; flex: 0 0 auto; }
 .sheet-actions .btn { flex: 1; }
 
+/* Botões de início: aparecem só depois de escolher o destino. */
+.start-footer { flex-direction: column; align-items: stretch; gap: 8px; }
+.start-actions { display: grid; grid-template-columns: 1.2fr 1fr; gap: 9px; animation: startActionsIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sheet.awaiting-dest .start-actions { display: none; }
+.start-btn {
+  position: relative;
+  overflow: hidden;
+  min-height: 58px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: transform 0.16s ease-out, box-shadow 0.2s ease-out, filter 0.2s ease-out;
+}
+.start-btn:active { transform: scale(0.97); }
+.start-btn:disabled { opacity: 0.6; cursor: default; }
+.start-btn-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: rgba(5, 5, 16, 0.2);
+}
+.start-btn-main {
+  color: #050510;
+  background: linear-gradient(95deg, #00d9e8, #6b6bff 62%, #ff2bd6);
+  box-shadow: 0 10px 26px -10px rgba(0, 217, 232, 0.6);
+}
+.start-btn-main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.38) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: startShine 3.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.start-btn-video {
+  color: var(--text);
+  background: rgba(18, 25, 60, 0.85);
+  border-color: rgba(255, 59, 85, 0.45);
+}
+.start-btn-video .start-btn-icon { background: rgba(255, 59, 85, 0.2); color: #ff9aa8; }
+@media (hover: hover) {
+  .start-btn:hover { filter: brightness(1.08); }
+}
+.skip-dest-btn {
+  display: none;
+  align-self: center;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.sheet.awaiting-dest .skip-dest-btn { display: inline-flex; }
+@keyframes startActionsIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes startShine { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@media (prefers-reduced-motion: reduce) {
+  .start-actions, .start-btn-main::after { animation: none; }
+  .start-btn { transition: none; }
+}
+
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem; color: #c5cdf0; font-weight: 700; }
 .field.compact { gap: 5px; }
 .field input[type="text"], .field input[type="search"], .field input[type="number"], .editor-row input, .share-box input {
