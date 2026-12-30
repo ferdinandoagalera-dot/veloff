@@ -943,17 +943,11 @@ body.fx-paused .banner img, body.fx-paused .banner::after { animation-play-state
 }
 body.fx-paused .road, body.fx-paused .drive-mount { animation-play-state: paused; }
 
-/* Fundo animado (site.gif) atrás de toda a landing. Escurecido para o texto continuar nítido. */
-.site-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(180deg, rgba(5, 6, 13, 0.8) 0%, rgba(5, 6, 13, 0.72) 45%, rgba(5, 6, 13, 0.9) 100%), url("assets/img/site.gif") center / cover no-repeat, var(--bg); }
-body.fx-paused .site-bg { background-image: none; }
-@media (prefers-reduced-motion: reduce) { .site-bg { background-image: none; } }
-@media (max-width: 700px) { .site-bg { background-image: linear-gradient(180deg, rgba(5, 6, 13, 0.85), rgba(5, 6, 13, 0.92)); } }
-
 /* Vitrine em movimento logo abaixo do menu (empurra o conteúdo para baixo, no desktop e no celular) */
 .stage { padding: 16px 20px 0; }
 .stage-frame { position: relative; max-width: 1240px; height: min(62vh, 560px); margin: 0 auto; border-radius: 22px; overflow: hidden; border: 1px solid rgba(255, 176, 32, 0.25); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 40px rgba(255, 122, 26, 0.12); background: #05060d; }
 .stage-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .stage-frame::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 62%, rgba(5, 6, 13, 0.85)); }
-@media (max-width: 700px) { .stage { padding: 12px 12px 0; } .stage-frame { height: 46vh; border-radius: 16px; } }
+@media (max-width: 700px) { .stage { padding: 12px 12px 0; } .stage-frame { height: auto; border-radius: 16px; } .stage-frame img { height: auto; max-height: 70vh; object-fit: contain; } }
 body.fx-paused .stage-frame img, body.fx-paused .stage-frame { display: none; }
 @media (prefers-reduced-motion: reduce) { .stage { display: none; } }

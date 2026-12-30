@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v30';
+const CACHE = 'veloff-v31';
 const PRECACHE = [
   './',
   './index.html',

@@ -83,6 +83,15 @@ try {
   & (Join-Path $root 'gen-build-info.ps1') -OutDir $stage
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar build.json/history.json' }
 
+  # Cenários de fundo do velocímetro: lista dos GIFs em site/assets/gif (aparece na galeria de aparência).
+  $gifDir = Join-Path $stage 'site\assets\gif'
+  $scenarios = @()
+  if (Test-Path -LiteralPath $gifDir) {
+    $scenarios = @(Get-ChildItem -LiteralPath $gifDir -Filter '*.gif' | Sort-Object Name | ForEach-Object { $_.Name })
+  }
+  $scenarioJson = if ($scenarios.Count -gt 0) { ConvertTo-Json -InputObject $scenarios } else { '[]' }
+  [System.IO.File]::WriteAllText((Join-Path $gifDir 'scenarios.json'), $scenarioJson, (New-Object System.Text.UTF8Encoding $false))
+
   & tar.exe -czf $archive -C $stage .
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar arquivo tar.gz' }
 

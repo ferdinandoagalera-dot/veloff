@@ -260,6 +260,7 @@ const DEFAULT_SETTINGS = {
   visibility: 55,
   speedFont: 'digital',
   gaugeStyle: 'neon',
+  gaugeScenario: '',
   sound: true,
   voice: true,
   volume: 0.8,
@@ -320,6 +321,7 @@ function normalizeSettings(raw) {
     visibility: num(Number(src.visibility), 55, 0, 100),
     speedFont: SPEED_FONT_IDS.includes(src.speedFont) ? src.speedFont : 'digital',
     gaugeStyle: GAUGE_STYLES[src.gaugeStyle] ? src.gaugeStyle : 'neon',
+    gaugeScenario: typeof src.gaugeScenario === 'string' ? src.gaugeScenario.replace(/[^A-Za-z0-9._-]/g, '') : '',
     sound: src.sound !== false,
     voice: src.voice !== false,
     volume: num(Number(src.volume), 0.8, 0, 1),
@@ -670,6 +672,71 @@ function renderGaugeGallery() {
     </button>
   `).join('');
 }
+
+/* ---------- Cenários de fundo do velocímetro (tela cheia) ---------- */
+// Lista gerada pelo deploy a partir de site/assets/gif/*.gif (scenarios.json). Sem a lista: sem cenários.
+let scenarioList = [];
+
+function scenarioUrl(file) {
+  return `${APP_BASE}/site/assets/gif/${encodeURIComponent(file)}`;
+}
+
+function scenarioLabel(file) {
+  return file.replace(/\.gif$/i, '').replace(/[-_]+/g, ' ');
+}
+
+async function loadScenarios() {
+  try {
+    const r = await fetch(`${APP_BASE}/site/assets/gif/scenarios.json`, { cache: 'no-store' });
+    const list = r.ok ? await r.json() : [];
+    scenarioList = Array.isArray(list) ? list.filter((f) => typeof f === 'string' && /^[A-Za-z0-9._-]+\.gif$/i.test(f)) : [];
+  } catch {
+    scenarioList = [];
+  }
+  renderScenarioGallery();
+  applyScenario(state.settings.gaugeScenario);
+}
+
+function renderScenarioGallery() {
+  const host = document.getElementById('scenarioGallery');
+  const cover = document.getElementById('scenarioCover');
+  if (!host) return;
+  if (cover) {
+    cover.style.backgroundImage = scenarioList[0] ? `url("${scenarioUrl(scenarioList[0])}")` : 'none';
+    cover.querySelector('span').textContent = scenarioList.length
+      ? `${scenarioList.length} cenário(s) para o fundo em tela cheia`
+      : 'Nenhum cenário publicado ainda';
+  }
+  const options = [{ file: '', name: 'Sem cenário' }, ...scenarioList.map((f) => ({ file: f, name: scenarioLabel(f) }))];
+  host.innerHTML = options.map((o) => `
+    <button class="scenario-option" type="button" data-scenario-choice="${escapeHtml(o.file)}" aria-pressed="false" title="${escapeHtml(o.name)}">
+      ${o.file
+        ? `<img src="${escapeHtml(scenarioUrl(o.file))}" alt="" loading="lazy" decoding="async">`
+        : '<span class="scenario-none" aria-hidden="true">✕</span>'}
+      <span class="scenario-name">${escapeHtml(o.name)}</span>
+    </button>`).join('');
+}
+
+// Aplica o cenário no fundo. Só o fundo recebe o blur (CSS); o velocímetro fica nítido.
+function applyScenario(file) {
+  const ok = file && scenarioList.includes(file) ? file : '';
+  document.body.classList.toggle('has-scenario', !!ok);
+  document.body.style.setProperty('--scenario', ok ? `url("${scenarioUrl(ok)}")` : 'none');
+  document.querySelectorAll('[data-scenario-choice]').forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.scenarioChoice === ok ? 'true' : 'false');
+  });
+}
+
+function selectScenario(file) {
+  state.settings.gaugeScenario = file;
+  applyScenario(file);
+  saveSettingsLocal(state.settings);
+}
+
+document.getElementById('scenarioGallery')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-scenario-choice]');
+  if (btn) selectScenario(btn.dataset.scenarioChoice);
+});
 
 function selectGaugeStyle(styleId) {
   const id = GAUGE_STYLES[styleId] ? styleId : 'neon';
@@ -4950,6 +5017,7 @@ async function init() {
   applyVisibility(state.settings.visibility, false);
   applySpeedFont(state.settings.speedFont);
   renderGaugeGallery();
+  loadScenarios();
   applyGaugeStyle(state.settings.gaugeStyle);
   bindVisibilityRail();
   bindEvents();
