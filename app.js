@@ -144,9 +144,20 @@ const el = {
   startSheet: $id('startSheet'),
   tripNameInput: $id('tripNameInput'),
   destInput: $id('destInput'),
+  destVoiceBtn: $id('destVoiceBtn'),
+  destVoiceHint: $id('destVoiceHint'),
   destClearBtn: $id('destClearBtn'),
   destResults: $id('destResults'),
   destSelected: $id('destSelected'),
+  destVoiceModal: $id('destVoiceModal'),
+  destVoiceCloseBtn: $id('destVoiceCloseBtn'),
+  destVoiceKicker: $id('destVoiceKicker'),
+  destVoiceTitle: $id('destVoiceTitle'),
+  destVoiceText: $id('destVoiceText'),
+  destVoiceStatus: $id('destVoiceStatus'),
+  destVoiceResults: $id('destVoiceResults'),
+  destVoiceRetryBtn: $id('destVoiceRetryBtn'),
+  destVoiceConfirmBtn: $id('destVoiceConfirmBtn'),
   liveCheck: $id('liveCheck'),
   startError: $id('startError'),
   startTripBtn: $id('startTripBtn'),
@@ -1744,6 +1755,8 @@ function openSheet(id) {
 }
 
 function closeSheets() {
+  stopDestVoice();
+  closeDestVoiceModal({ restoreFocus: false });
   activeSheetId = null;
   el.overlay.classList.add('hidden');
   for (const sheet of document.querySelectorAll('.sheet')) sheet.classList.add('hidden');
@@ -1872,7 +1885,283 @@ function runChecklistModal(items) {
   return true;
 }
 
+const destVoice = { rec: null, active: false, seq: 0, timer: null, query: '' };
+
+function setDestVoiceHint(text = '') {
+  if (!el.destVoiceHint) return;
+  el.destVoiceHint.textContent = text;
+  el.destVoiceHint.classList.toggle('hidden', !text);
+}
+
+function setDestVoiceUI(listening) {
+  if (!el.destVoiceBtn) return;
+  el.destVoiceBtn.classList.toggle('is-listening', listening);
+  el.destVoiceBtn.setAttribute('aria-pressed', listening ? 'true' : 'false');
+  el.destVoiceBtn.setAttribute('aria-label', listening ? 'Parar ditado do destino' : 'Ditar destino por voz');
+  el.destVoiceBtn.title = listening ? 'Parar ditado do destino' : 'Ditar destino por voz';
+}
+
+function stopDestVoice(clearHint = false) {
+  const rec = destVoice.rec;
+  destVoice.rec = null;
+  destVoice.active = false;
+  if (rec) {
+    rec.onstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try { rec.abort(); } catch { /* ignore */ }
+  }
+  setDestVoiceUI(false);
+  if (clearHint) setDestVoiceHint('');
+}
+
+function destVoiceErrorText(code) {
+  switch (code) {
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'Permissão de microfone negada ou ditado indisponível neste navegador.';
+    case 'audio-capture':
+      return 'Nenhum microfone disponível para o ditado.';
+    case 'no-speech':
+      return 'Não ouvi nada. Toque no microfone e fale o destino.';
+    case 'language-not-supported':
+      return 'Este navegador não reconhece português no ditado. Use o microfone do teclado.';
+    case 'network':
+      return 'Serviço de voz indisponível. No Brave do computador, baixe o modelo de voz em Configurações > Privacidade (Brave 1.102+ com português). No celular, verifique o serviço de voz do Android ou use o microfone do teclado.';
+    case 'aborted':
+      return '';
+    default:
+      return `Não foi possível ditar agora${code ? ` (${code})` : ''}. Use o microfone do teclado.`;
+  }
+}
+
+function startDestVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    const msg = 'Ditado por voz não é oferecido neste navegador. Use o microfone do teclado para ditar o destino.';
+    setDestVoiceHint(msg);
+    showToast(msg, 4200);
+    return;
+  }
+  try { el.destInput.blur(); } catch { /* ignore */ }
+  stopDestVoice();
+  let rec;
+  try {
+    rec = new SR();
+  } catch {
+    const msg = 'Não foi possível iniciar o ditado por voz neste navegador.';
+    setDestVoiceHint(msg);
+    showToast(msg, 3600);
+    return;
+  }
+  rec.lang = 'pt-BR';
+  rec.continuous = false;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  destVoice.rec = rec;
+  destVoice.active = true;
+
+  rec.onstart = () => {
+    setDestVoiceUI(true);
+    setDestVoiceHint('Ouvindo… fale o destino. Toque no microfone para parar.');
+  };
+  rec.onresult = (event) => {
+    let finalText = '';
+    let interim = '';
+    for (let i = 0; i < event.results.length; i++) {
+      const result = event.results[i];
+      const text = (result[0]?.transcript || '').trim();
+      if (!text) continue;
+      if (result.isFinal) finalText += `${text} `;
+      else interim += `${text} `;
+    }
+    const shown = `${finalText}${interim}`.trim();
+    if (shown) {
+      el.destInput.value = shown;
+      state.selectedDestination = null;
+      el.destSelected.classList.add('hidden');
+      el.destClearBtn.classList.remove('hidden');
+    }
+    if (finalText.trim() && destVoice.rec === rec) {
+      const heard = finalText.trim();
+      el.destInput.value = heard;
+      stopDestVoice();
+      setDestVoiceHint('');
+      openDestVoiceModal(heard);
+    }
+  };
+  rec.onerror = (event) => {
+    const msg = destVoiceErrorText(event?.error || '');
+    if (msg) {
+      setDestVoiceHint(msg);
+      showToast(msg, 4200);
+    }
+  };
+  rec.onend = () => {
+    if (destVoice.rec !== rec) return;
+    destVoice.rec = null;
+    destVoice.active = false;
+    setDestVoiceUI(false);
+    if (el.destVoiceHint?.textContent.startsWith('Ouvindo')) setDestVoiceHint('');
+  };
+  try {
+    rec.start();
+    setDestVoiceUI(true);
+    setDestVoiceHint('Abrindo microfone…');
+  } catch (err) {
+    destVoice.rec = null;
+    destVoice.active = false;
+    setDestVoiceUI(false);
+    const msg = err?.name === 'NotAllowedError'
+      ? 'Permissão de microfone negada para o ditado.'
+      : 'Não foi possível iniciar o ditado por voz.';
+    setDestVoiceHint(msg);
+    showToast(msg, 3600);
+  }
+}
+
+function closeDestVoiceModal({ restoreFocus = true } = {}) {
+  if (destVoice.timer) {
+    clearTimeout(destVoice.timer);
+    destVoice.timer = null;
+  }
+  destVoice.seq += 1;
+  if (!el.destVoiceModal || el.destVoiceModal.classList.contains('hidden')) return;
+  el.destVoiceModal.classList.add('hidden');
+  document.body.classList.remove('voice-modal-open');
+  if (restoreFocus) {
+    setTimeout(() => { try { el.destVoiceBtn?.focus({ preventScroll: true }); } catch { /* ignore */ } }, 30);
+  }
+}
+
+function setDestVoiceStatus(text = '', { spinner = false } = {}) {
+  if (!el.destVoiceStatus) return;
+  el.destVoiceStatus.replaceChildren();
+  if (!text) {
+    el.destVoiceStatus.classList.add('hidden');
+    return;
+  }
+  if (spinner) {
+    const spin = document.createElement('span');
+    spin.className = 'dest-voice-spinner';
+    spin.setAttribute('aria-hidden', 'true');
+    el.destVoiceStatus.appendChild(spin);
+  }
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.destVoiceStatus.appendChild(span);
+  el.destVoiceStatus.classList.remove('hidden');
+}
+
+function selectDestination(r) {
+  state.selectedDestination = r;
+  el.destInput.value = r.name || r.displayName || '';
+  el.destSelected.innerHTML = '';
+  const strong = document.createElement('strong');
+  strong.textContent = r.name || r.displayName;
+  const span = document.createElement('span');
+  span.textContent = ` — ${r.displayName || ''}`;
+  el.destSelected.append(strong, span);
+  el.destSelected.classList.remove('hidden');
+  el.destClearBtn.classList.remove('hidden');
+  el.destResults.classList.add('hidden');
+}
+
+function openDestVoiceModal(text) {
+  const q = text.trim();
+  if (!q || !el.destVoiceModal) return;
+  destVoice.query = q;
+  destVoice.seq += 1;
+  if (destVoice.timer) clearTimeout(destVoice.timer);
+  el.destVoiceModal.classList.remove('hidden');
+  document.body.classList.add('voice-modal-open');
+  el.destVoiceTitle.textContent = 'Você disse';
+  el.destVoiceText.textContent = q;
+  el.destVoiceResults.replaceChildren();
+  el.destVoiceResults.classList.add('hidden');
+  el.destVoiceConfirmBtn.classList.remove('hidden');
+  el.destVoiceConfirmBtn.disabled = false;
+  el.destVoiceRetryBtn.disabled = false;
+  el.destVoiceRetryBtn.textContent = 'Falar de novo';
+  setDestVoiceStatus('');
+  setTimeout(() => { try { el.destVoiceConfirmBtn?.focus({ preventScroll: true }); } catch { /* ignore */ } }, 60);
+  destVoice.timer = setTimeout(() => {
+    destVoice.timer = null;
+    locateDestVoice();
+  }, 1200);
+}
+
+function showDestVoiceError(msg) {
+  el.destVoiceTitle.textContent = 'Não foi possível localizar';
+  setDestVoiceStatus(msg);
+  el.destVoiceConfirmBtn.classList.add('hidden');
+  el.destVoiceRetryBtn.disabled = false;
+  el.destVoiceRetryBtn.textContent = 'Falar de novo';
+}
+
+async function locateDestVoice() {
+  if (destVoice.timer) {
+    clearTimeout(destVoice.timer);
+    destVoice.timer = null;
+  }
+  if (!el.destVoiceModal || el.destVoiceModal.classList.contains('hidden')) return;
+  const q = (destVoice.query || '').trim();
+  if (!q) return;
+  const seq = ++destVoice.seq;
+  el.destVoiceTitle.textContent = 'Localizando';
+  el.destVoiceConfirmBtn.classList.add('hidden');
+  el.destVoiceRetryBtn.disabled = true;
+  el.destVoiceResults.replaceChildren();
+  el.destVoiceResults.classList.add('hidden');
+  setDestVoiceStatus(`Localizando “${q}”…`, { spinner: true });
+  if (!navigator.onLine) {
+    if (seq !== destVoice.seq) return;
+    showDestVoiceError('Sem internet para localizar agora. Verifique a conexão ou digite o destino.');
+    return;
+  }
+  try {
+    const results = await searchPlaces(q);
+    if (seq !== destVoice.seq || el.destVoiceModal.classList.contains('hidden')) return;
+    renderDestVoiceResults(results);
+  } catch {
+    if (seq !== destVoice.seq || el.destVoiceModal.classList.contains('hidden')) return;
+    showDestVoiceError('Não foi possível localizar agora. Tente de novo ou digite o destino.');
+  }
+}
+
+function renderDestVoiceResults(results) {
+  el.destVoiceRetryBtn.disabled = false;
+  el.destVoiceRetryBtn.textContent = 'Falar de novo';
+  el.destVoiceResults.replaceChildren();
+  if (!results.length) {
+    el.destVoiceTitle.textContent = 'Nada encontrado';
+    setDestVoiceStatus(`Não encontrei “${destVoice.query}”. Tente falar de novo ou digite o destino.`);
+    return;
+  }
+  el.destVoiceTitle.textContent = 'Escolha o destino';
+  setDestVoiceStatus(`${results.length} ${results.length === 1 ? 'local encontrado' : 'locais encontrados'}. Toque para escolher.`);
+  results.forEach((r) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dest-voice-result';
+    const b = document.createElement('b');
+    b.textContent = r.name || r.displayName;
+    const small = document.createElement('small');
+    small.textContent = r.displayName || '';
+    btn.append(b, small);
+    btn.addEventListener('click', () => {
+      selectDestination(r);
+      closeDestVoiceModal();
+    });
+    el.destVoiceResults.appendChild(btn);
+  });
+  el.destVoiceResults.classList.remove('hidden');
+}
+
 function resetDestSearch() {
+  stopDestVoice(true);
+  closeDestVoiceModal({ restoreFocus: false });
   state.destResults = [];
   state.selectedDestination = null;
   el.destResults.innerHTML = '';
@@ -1912,19 +2201,7 @@ function renderDestResults(results) {
     const small = document.createElement('small');
     small.textContent = r.displayName || '';
     btn.append(b, small);
-    btn.addEventListener('click', () => {
-      state.selectedDestination = r;
-      el.destInput.value = r.name || r.displayName || '';
-      el.destSelected.innerHTML = '';
-      const strong = document.createElement('strong');
-      strong.textContent = r.name || r.displayName;
-      const span = document.createElement('span');
-      span.textContent = ` — ${r.displayName || ''}`;
-      el.destSelected.append(strong, span);
-      el.destSelected.classList.remove('hidden');
-      el.destClearBtn.classList.remove('hidden');
-      el.destResults.classList.add('hidden');
-    });
+    btn.addEventListener('click', () => selectDestination(r));
     el.destResults.appendChild(btn);
   });
   el.destResults.classList.remove('hidden');
@@ -4100,6 +4377,22 @@ function bindEvents() {
   el.startTripBtn.addEventListener('click', () => startTrip());
   el.startVideoBtn?.addEventListener('click', () => startTrip({ withVideo: true }));
   el.destInput.addEventListener('input', runDestSearch);
+  el.destVoiceBtn?.addEventListener('click', () => {
+    if (destVoice.active) {
+      stopDestVoice(true);
+      return;
+    }
+    startDestVoice();
+  });
+  el.destVoiceCloseBtn?.addEventListener('click', () => closeDestVoiceModal());
+  el.destVoiceModal?.addEventListener('click', (e) => {
+    if (e.target === el.destVoiceModal) closeDestVoiceModal();
+  });
+  el.destVoiceConfirmBtn?.addEventListener('click', () => locateDestVoice());
+  el.destVoiceRetryBtn?.addEventListener('click', () => {
+    resetDestSearch();
+    startDestVoice();
+  });
   el.destClearBtn.addEventListener('click', () => {
     resetDestSearch();
     el.destInput.focus();
@@ -4284,6 +4577,10 @@ function bindEvents() {
     if (e.key === 'Escape') {
       if (state.focusMode) {
         exitFocusMode();
+        return;
+      }
+      if (!el.destVoiceModal.classList.contains('hidden')) {
+        closeDestVoiceModal();
         return;
       }
       if (!el.checklistModal.classList.contains('hidden')) {

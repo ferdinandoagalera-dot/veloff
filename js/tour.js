@@ -23,22 +23,24 @@ export function showWelcome(onDone) {
   root.className = 'welcome-root';
   root.innerHTML = `
     <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
-      <div class="welcome-kicker">BEM-VINDO</div>
-      <h2 id="welcomeTitle" class="welcome-title">VELOFF</h2>
-      <p class="welcome-lead">Um velocímetro GPS para o motorista, com registro dos trajetos e transmissão de emergência.</p>
-      <div class="welcome-gps">
-        <span class="welcome-dot" aria-hidden="true"></span>
-        <div><b>Ligue o GPS do celular.</b> Quando o botão <b>GPS</b> da barra fica <b style="color:#8bffd9">verde</b>, o sinal está bom e a velocidade é confiável.</div>
+      <div class="welcome-scroll">
+        <div class="welcome-kicker">BEM-VINDO</div>
+        <h2 id="welcomeTitle" class="welcome-title">VELOFF</h2>
+        <p class="welcome-lead">Um velocímetro GPS para o motorista, com registro dos trajetos e transmissão de emergência.</p>
+        <div class="welcome-gps">
+          <span class="welcome-dot" aria-hidden="true"></span>
+          <div><b>Ligue o GPS do celular.</b> Quando o botão <b>GPS</b> da barra fica <b style="color:#8bffd9">verde</b>, o sinal está bom e a velocidade é confiável.</div>
+        </div>
+        <ul class="welcome-list">
+          <li><b>Velocidade e trajeto.</b> Mostra a velocidade, a distância e o tempo. Funciona sem internet.</li>
+          <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta.</li>
+          <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto e a voz continuam funcionando. Só o registro no portal fica para depois: ele é enviado quando a internet voltar.</li>
+          <li><b>Histórico.</b> Cada trajeto fica salvo no aparelho, com o traçado e o resumo.</li>
+          <li><b>Avisos por voz.</b> Avisa a velocidade e os marcos do trajeto (pode ser desligado nos ajustes).</li>
+          <li><b>Transmissão ao vivo.</b> Com a placa cadastrada, a câmera transmite para o painel de monitoramento. A transmissão para quando você toca em parar.</li>
+        </ul>
+        <p class="welcome-note">Dica: toque duas vezes na logo para transmitir na hora, em caso de emergência.</p>
       </div>
-      <ul class="welcome-list">
-        <li><b>Velocidade e trajeto.</b> Mostra a velocidade, a distância e o tempo. Funciona sem internet.</li>
-        <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta.</li>
-        <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto e a voz continuam funcionando. Só o registro no portal fica para depois: ele é enviado quando a internet voltar.</li>
-        <li><b>Histórico.</b> Cada trajeto fica salvo no aparelho, com o traçado e o resumo.</li>
-        <li><b>Avisos por voz.</b> Avisa a velocidade e os marcos do trajeto (pode ser desligado nos ajustes).</li>
-        <li><b>Transmissão ao vivo.</b> Com a placa cadastrada, a câmera transmite para o painel de monitoramento. A transmissão para quando você toca em parar.</li>
-      </ul>
-      <p class="welcome-note">Dica: toque duas vezes na logo para transmitir na hora, em caso de emergência.</p>
       <div class="welcome-actions">
         <button type="button" class="welcome-go btn-primary">Começar</button>
       </div>
