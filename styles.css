@@ -347,7 +347,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .function-bar {
   position: fixed;
   left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: calc(var(--ad-h, 0px) + max(12px, env(safe-area-inset-bottom)));
   transform: translateX(-50%);
   z-index: 30;
   display: flex;
@@ -411,7 +411,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .appearance-fab {
   position: fixed;
   right: max(20px, env(safe-area-inset-right));
-  bottom: max(13px, env(safe-area-inset-bottom));
+  bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)));
   z-index: 36;
   width: 54px;
   height: 54px;
@@ -1139,7 +1139,7 @@ body.checklist-open { overflow: hidden; }
 .sheet {
   position: fixed;
   left: 50%;
-  bottom: 0;
+  bottom: var(--ad-h, 0px);
   transform: translateX(-50%);
   z-index: 50;
   width: min(100%, 640px);
@@ -1771,7 +1771,7 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(90px + env(safe-area-inset-bottom));
+  bottom: calc(var(--ad-h, 0px) + 90px + env(safe-area-inset-bottom));
   transform: translate(-50%, 16px);
   z-index: 90;
   max-width: min(92vw, 520px);
@@ -1802,7 +1802,7 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .function-bar {
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--ad-h, 0px);
     transform: none;
     gap: 2px;
     padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
@@ -1816,7 +1816,7 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .func-btn { flex: 1 1 0; min-width: 0; padding: 7px 2px 6px; border-radius: 14px; }
   .appearance-fab {
     right: max(12px, env(safe-area-inset-right));
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: calc(var(--ad-h, 0px) + 72px + env(safe-area-inset-bottom));
     width: 52px;
     height: 52px;
   }
@@ -1869,7 +1869,7 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
 .speed-test {
   position: fixed;
   left: max(20px, env(safe-area-inset-left));
-  bottom: max(13px, env(safe-area-inset-bottom));
+  bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)));
   z-index: 36;
   display: flex;
   align-items: center;
@@ -2011,7 +2011,7 @@ body.focus-mode .speed-tap { display: flex; }
 @media (max-width: 720px) {
   .speed-test {
     left: max(10px, env(safe-area-inset-left));
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: calc(var(--ad-h, 0px) + 72px + env(safe-area-inset-bottom));
     height: 44px;
     padding: 0 7px 0 10px;
     border-radius: 14px;
@@ -2105,7 +2105,7 @@ body.focus-mode .focus-plate-txt {
   letter-spacing: 0.12em; white-space: nowrap;
 }
 
-/* Banner 728x90 (AdSense): fixo embaixo, só em tela cheia e nos modais/parâmetros (nunca na tela principal) */
+/* Banner 728x90 (AdSense): fica no rodapé, ocupa espaço no layout e empurra os controles fixos para cima (--ad-h) */
 .ad-bottom { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 80; height: 90px; align-items: center; justify-content: center; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 176, 32, 0.25); }
 .ad-bottom ins { display: block; width: 100%; max-width: 728px; height: 90px; }
 body.focus-mode .ad-bottom,
@@ -2113,4 +2113,9 @@ body:has(.sheet:not(.hidden)) .ad-bottom,
 body:has(#configPanel:not(.hidden)) .ad-bottom,
 body:has(#historyPanel:not(.hidden)) .ad-bottom,
 body:has(#dataPanel:not(.hidden)) .ad-bottom { display: flex; }
+body.focus-mode,
+body:has(.sheet:not(.hidden)),
+body:has(#configPanel:not(.hidden)),
+body:has(#historyPanel:not(.hidden)),
+body:has(#dataPanel:not(.hidden)) { --ad-h: 90px; }
 body:has(.sheet:not(.hidden)) .sheet-body { padding-bottom: 100px; }
