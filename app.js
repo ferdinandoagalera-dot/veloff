@@ -44,6 +44,8 @@ const el = {
   speedStage: $id('speedStage'),
   speedTap: $id('speedTap'),
   speedValue: $id('speedValue'),
+  focusPlate: $id('focusPlate'),
+  speedStage: $id('speedStage'),
   speedMs: $id('speedMs'),
   peakBadge: $id('peakBadge'),
   gaugeWrap: $id('gaugeWrap'),
@@ -742,6 +744,14 @@ function pickRandomScenario(avoid) {
   return list[Math.floor(Math.random() * list.length)] || '';
 }
 
+// O cenário só fica carregado na tela cheia. Fora dela o fundo é solto e o navegador libera o GIF/WebP animado da memória.
+let activeScenario = '';
+
+function syncScenarioBg() {
+  const bg = state.focusMode && activeScenario ? `url("${scenarioUrl(activeScenario)}")` : 'none';
+  document.body.style.setProperty('--scenario', bg);
+}
+
 function applyScenario(file) {
   let ok;
   if (file === RANDOM_SCENARIO) {
@@ -752,7 +762,8 @@ function applyScenario(file) {
   else ok = scenarioList[0] || '';
   const pressed = file === RANDOM_SCENARIO ? RANDOM_SCENARIO : ok;
   document.body.classList.toggle('has-scenario', !!ok);
-  document.body.style.setProperty('--scenario', ok ? `url("${scenarioUrl(ok)}")` : 'none');
+  activeScenario = ok;
+  syncScenarioBg();
   document.querySelectorAll('[data-scenario-choice]').forEach((b) => {
     b.setAttribute('aria-pressed', b.dataset.scenarioChoice === pressed ? 'true' : 'false');
   });
@@ -2796,6 +2807,10 @@ function renderTripHUD() {
     el.tripProgressBar.style.width = '0%';
     el.tripEtaMini.textContent = '';
   }
+  if (trip.returnRoute) {
+    const back = `Volta ${fmtDistance(trip.returnRoute.distanceM)} · ~${fmtEta(trip.returnRoute.durationS)}`;
+    el.tripEtaMini.textContent = el.tripEtaMini.textContent ? `${el.tripEtaMini.textContent} · ${back}` : back;
+  }
   el.tripElapsedMini.textContent = fmtDuration(tripElapsed(trip));
   const city = cityLabel(state.currentCity || trip.currentCity);
   el.tripCityMini.textContent = city;
@@ -3138,6 +3153,7 @@ async function prepareRoute(trip) {
     trip.plannedDistanceM = route.distanceM;
     trip.plannedDurationS = route.durationS;
     trip.routeStatus = 'ready';
+    trip.returnRoute = await requestReturnRoute({ lat: trip.destinationLat, lon: trip.destinationLon }, from);
     if (state.speed.lastFix) refreshProgress(trip, state.speed.lastFix, state.speed.smoothed);
     if (state.activeTrip?.id === trip.id) {
       renderTripHUD();
@@ -3285,6 +3301,7 @@ function onPosition(pos) {
   if (acc <= 20) setGps('ok', `GPS ativo · ±${Math.round(acc)} m`);
   else if (acc <= 60) setGps('warn', `Sinal médio · ±${Math.round(acc)} m`);
   else setGps('err', `Sinal fraco · ±${Math.round(acc)} m`);
+  setGpsPower(true);
 
   const trip = state.activeTrip;
   if (trip && trip.status === 'active' && prev && dt > 0.2 && dt < 30) {
@@ -3334,6 +3351,7 @@ function onGeoError(err) {
   state.speed.has = false;
   state.speed.smoothed = 0;
   refreshSpeedDisplay();
+  if (!err || err.code !== 3) setGpsPower(false);
   if (err && err.code === 1) {
     state.geoBlocked = true;
     setGps('err', 'Localização bloqueada');
@@ -3416,12 +3434,121 @@ function clearTestSpeed() {
   setTestSpeedFromInput();
 }
 
+/* ---------- Volta do trajeto (destino -> origem) ---------- */
+
+// Mostra quanto custa voltar do destino ao ponto de partida. Falha silenciosa: é informação extra.
+async function requestReturnRoute(destination, origin) {
+  try {
+    const back = await requestRoute(destination, origin);
+    return back?.distanceM ? { distanceM: back.distanceM, durationS: back.durationS } : null;
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- Aviso de GPS ligado / desligado ---------- */
+
+let gpsPowered;
+
+function setGpsPower(on) {
+  if (gpsPowered === on) return;
+  gpsPowered = on;
+  announce(on ? 'GPS ligado' : 'GPS desligado', { kind: 'alert' });
+}
+
+/* ---------- Velocímetro arrastável (tela grande) ---------- */
+
+// Segure o número por meio segundo e arraste: o velocímetro inteiro se move. A posição fica no aparelho.
+const SPEED_POS_KEY = 'veloff.speedPos';
+const DRAG_MIN_WIDTH = 900;
+const DRAG_HOLD_MS = 500;
+
+function readSpeedPos() {
+  try {
+    const p = JSON.parse(localStorage.getItem(SPEED_POS_KEY) || 'null');
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
+  } catch { /* ignore */ }
+  return { x: 0, y: 0 };
+}
+
+function applySpeedPos(pos = readSpeedPos()) {
+  const stage = el.speedStage;
+  if (!stage) return;
+  stage.style.transform = window.innerWidth >= DRAG_MIN_WIDTH && (pos.x || pos.y) ? `translate(${pos.x}px, ${pos.y}px)` : '';
+}
+
+function setupSpeedDrag() {
+  const stage = el.speedStage;
+  const hit = el.speedValue;
+  if (!stage || !hit) return;
+  let holdTimer = null;
+  let drag = null;
+  let justDragged = false;
+
+  const cancelHold = () => { clearTimeout(holdTimer); holdTimer = null; };
+
+  hit.addEventListener('pointerdown', (e) => {
+    if (window.innerWidth < DRAG_MIN_WIDTH) return;
+    const start = readSpeedPos();
+    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: start.x, y: start.y, moving: false, last: null };
+    holdTimer = setTimeout(() => {
+      if (!drag) return;
+      drag.moving = true;
+      stage.classList.add('moving');
+      hit.setPointerCapture?.(drag.id);
+    }, DRAG_HOLD_MS);
+  });
+
+  hit.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moving) {
+      // Mexeu antes de segurar o suficiente: é um arraste de rolagem/toque comum, não mover o velocímetro.
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { cancelHold(); drag = null; }
+      return;
+    }
+    drag.last = { x: drag.x + e.clientX - drag.sx, y: drag.y + e.clientY - drag.sy };
+    stage.style.transform = `translate(${drag.last.x}px, ${drag.last.y}px)`;
+  });
+
+  const finish = () => {
+    cancelHold();
+    if (drag?.moving) {
+      stage.classList.remove('moving');
+      if (drag.last) localStorage.setItem(SPEED_POS_KEY, JSON.stringify(drag.last));
+      // O toque que fecha o arraste não deve abrir o ditado de destino.
+      justDragged = true;
+      setTimeout(() => { justDragged = false; }, 300);
+    }
+    drag = null;
+  };
+  hit.addEventListener('pointerup', finish);
+  hit.addEventListener('pointercancel', finish);
+
+  hit.addEventListener('click', (e) => {
+    if (!justDragged) return;
+    justDragged = false;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
+
+  window.addEventListener('resize', () => applySpeedPos());
+}
+
+/* ---------- Placa acima do velocímetro (tela cheia) ---------- */
+
+function refreshFocusPlate() {
+  const txt = el.focusPlate?.querySelector('.focus-plate-txt');
+  if (txt) txt.textContent = state.settings.plate || '';
+}
+
 /* ---------- Tela cheia focada no velocímetro ---------- */
 
 function enterFocusMode() {
   if (state.focusMode) return;
   state.focusMode = true;
   document.body.classList.add('focus-mode');
+  refreshFocusPlate();
+  syncScenarioBg();
   closeSheets();
   closeConfigPanel();
   if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
@@ -3434,6 +3561,7 @@ function exitFocusMode() {
   if (!state.focusMode) return;
   state.focusMode = false;
   document.body.classList.remove('focus-mode');
+  syncScenarioBg();
   el.fullscreenBtn?.setAttribute('aria-pressed', 'false');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
@@ -5089,6 +5217,9 @@ async function init() {
   applySpeedFont(state.settings.speedFont);
   renderGaugeGallery();
   loadScenarios();
+  applySpeedPos();
+  setupSpeedDrag();
+  refreshFocusPlate();
   applyGaugeStyle(state.settings.gaugeStyle);
   bindVisibilityRail();
   bindEvents();
