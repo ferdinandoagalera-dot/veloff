@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { openDb } from './db.js';
+import { openDb, RECORD_MODES, RECORD_START_KMH } from './db.js';
 import { createGeo } from './geo.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -428,6 +428,52 @@ export async function createApp(options = {}) {
     sseClients.delete(token);
   }
 
+  // Gravações (VOD) da conta OpenVibe de uma placa. A conta é compartilhada pelas placas, então cada gravação
+  // é ligada aos trajetos da placa pelo horário (com folga de 3 min nas pontas). Usado pelo admin e pelo aparelho.
+  async function listRecordings(plate) {
+    const token = db.getVehicleToken(plate);
+    if (!token) throw httpError(404, 'Este veículo ainda não tem chave OpenVibe cadastrada');
+    let res;
+    try {
+      res = await fetch('https://openvibe.live/api/vods/mine?limit=100', {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      throw httpError(502, 'Não consegui consultar as gravações agora. Tente de novo.');
+    }
+    if (res.status === 401 || res.status === 403) throw httpError(400, 'A OpenVibe recusou a chave deste veículo.');
+    if (!res.ok) throw httpError(502, `A OpenVibe respondeu com erro ${res.status}`);
+    const data = await res.json();
+    const trips = db.tripsByPlate(plate);
+    const pad = 180000;
+    const vods = (data.vods || []).map((v) => {
+      const endMs = Date.parse(v.created_at) || 0;
+      const durS = Number(v.duration_seconds ?? v.duration) || 0;
+      const from = endMs - durS * 1000 - pad;
+      const to = endMs + pad;
+      const tripIds = trips
+        .filter((t) => t.startedAt <= to && (t.endedAt || Date.now()) >= from)
+        .map((t) => t.id);
+      return {
+        id: v.id,
+        title: v.title || 'Gravação',
+        createdAt: v.created_at,
+        durationS: durS,
+        status: v.status,
+        thumbnail: v.thumbnail_url || null,
+        playbackUrl: v.status === 'ready' ? (v.playback_url || v.file_url || null) : null,
+        tripIds,
+      };
+    });
+    const channel = db.getVehicle(plate)?.openvibeChannel || null;
+    return {
+      plate,
+      vods,
+      galleryUrl: channel ? `https://openvibe.live/@${encodeURIComponent(channel)}` : 'https://openvibe.live/dashboard',
+    };
+  }
+
   function authDevice(req) {
     const header = req.headers.authorization || '';
     const match = /^Bearer\s+(.+)$/i.exec(header);
@@ -602,6 +648,10 @@ export async function createApp(options = {}) {
         if (!plate) throw httpError(400, 'Placa inválida (mínimo 3 letras ou números)');
         const token = readVehicleToken(body);
         db.saveVehicle(plate, cleanText(body.name, 80).toUpperCase(), cleanText(body.notes, 500));
+        if (body.recordMode !== undefined) {
+          if (!RECORD_MODES.includes(body.recordMode)) throw httpError(400, 'Modo de gravação inválido');
+          db.setVehicleRecordMode(plate, body.recordMode);
+        }
         if (token) db.setVehicleToken(plate, token);
         return sendJson(res, 201, { vehicle: db.getVehicle(plate) });
       }
@@ -611,6 +661,10 @@ export async function createApp(options = {}) {
         const body = await readJson(req, 16384);
         const token = readVehicleToken(body);
         db.saveVehicle(plate, cleanText(body.name, 80).toUpperCase(), cleanText(body.notes, 500));
+        if (body.recordMode !== undefined) {
+          if (!RECORD_MODES.includes(body.recordMode)) throw httpError(400, 'Modo de gravação inválido');
+          db.setVehicleRecordMode(plate, body.recordMode);
+        }
         if (token) db.setVehicleToken(plate, token);
         return sendJson(res, 200, { vehicle: db.getVehicle(plate) });
       }
@@ -620,52 +674,11 @@ export async function createApp(options = {}) {
       }
     }
 
-    // Gravações (VOD) da conta OpenVibe da placa. A conta é compartilhada pelas placas, então cada gravação
-    // é ligada aos trajetos da placa pelo horário (com folga de 3 min nas pontas).
+    // Gravações (VOD) da placa, para o painel admin.
     if (sub === 'recordings' && method === 'GET') {
       const plate = normalizePlate(url.searchParams.get('plate') || '');
       if (!plate) throw httpError(400, 'Informe a placa');
-      const token = db.getVehicleToken(plate);
-      if (!token) throw httpError(404, 'Este veículo ainda não tem chave OpenVibe cadastrada');
-      let res;
-      try {
-        res = await fetch('https://openvibe.live/api/vods/mine?limit=100', {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(10000),
-        });
-      } catch {
-        throw httpError(502, 'Não consegui consultar as gravações agora. Tente de novo.');
-      }
-      if (res.status === 401 || res.status === 403) throw httpError(400, 'A OpenVibe recusou a chave deste veículo.');
-      if (!res.ok) throw httpError(502, `A OpenVibe respondeu com erro ${res.status}`);
-      const data = await res.json();
-      const trips = db.tripsByPlate(plate);
-      const pad = 180000;
-      const vods = (data.vods || []).map((v) => {
-        const endMs = Date.parse(v.created_at) || 0;
-        const durS = Number(v.duration_seconds ?? v.duration) || 0;
-        const from = endMs - durS * 1000 - pad;
-        const to = endMs + pad;
-        const tripIds = trips
-          .filter((t) => t.startedAt <= to && (t.endedAt || Date.now()) >= from)
-          .map((t) => t.id);
-        return {
-          id: v.id,
-          title: v.title || 'Gravação',
-          createdAt: v.created_at,
-          durationS: durS,
-          status: v.status,
-          thumbnail: v.thumbnail_url || null,
-          playbackUrl: v.status === 'ready' ? (v.playback_url || v.file_url || null) : null,
-          tripIds,
-        };
-      });
-      const channel = db.getVehicle(plate)?.openvibeChannel || null;
-      return sendJson(res, 200, {
-        plate,
-        vods,
-        galleryUrl: channel ? `https://openvibe.live/@${encodeURIComponent(channel)}` : 'https://openvibe.live/dashboard',
-      });
+      return sendJson(res, 200, await listRecordings(plate));
     }
 
     if (sub === 'trips' && method === 'GET') {
@@ -769,6 +782,28 @@ export async function createApp(options = {}) {
       const plate = (db.getDeviceInfo(device.id) || {}).plate;
       if (plate) videoBeats.set(plate, { at: Date.now(), live: body.live === true });
       return sendJson(res, 200, { ok: true });
+    }
+
+    // Galeria do aparelho: gravações da placa dele (mesma regra do painel admin).
+    if (parts[1] === 'device' && parts[2] === 'recordings' && method === 'GET') {
+      const device = authDevice(req);
+      const plate = (db.getDeviceInfo(device.id) || {}).plate;
+      if (!plate) throw httpError(400, 'Cadastre a placa do veículo primeiro');
+      return sendJson(res, 200, await listRecordings(plate));
+    }
+
+    // Configuração da gravação do veículo (definida no painel admin). O aparelho aplica o modo sem passar pelo destino.
+    if (parts[1] === 'device' && parts[2] === 'config' && method === 'GET') {
+      const device = authDevice(req);
+      const plate = (db.getDeviceInfo(device.id) || {}).plate || null;
+      const vehicle = plate ? db.getVehicle(plate) : null;
+      return sendJson(res, 200, {
+        plate,
+        recordMode: vehicle?.recordMode || 'destino',
+        recordModes: RECORD_MODES,
+        // Variável de sistema: velocidade (km/h) que liga a gravação no modo 'velocidade'.
+        recordStartKmh: RECORD_START_KMH,
+      });
     }
 
     if (parts[1] === 'admin') {

@@ -468,6 +468,7 @@ function renderFleet() {
         <td class="plate" style="font-size:14px">${esc(fmtPlate(v.plate))}</td>
         <td>${esc(v.name)}</td>
         <td class="muted">${esc(v.notes)}</td>
+        <td class="muted">${esc(RECORD_LABEL[v.recordMode] || RECORD_LABEL.destino)}</td>
         <td class="muted">${v.hasOpenvibeToken ? `hbt_…${esc(v.openvibeTokenTail)}` : '—'}</td>
         <td class="muted">${fmtDate(v.updatedAt)}</td>
         <td class="row" style="justify-content:flex-end">
@@ -475,8 +476,16 @@ function renderFleet() {
           <button class="danger small" type="button" data-del="${esc(v.plate)}">Remover</button>
         </td>
       </tr>`).join('')
-    : '<tr><td colspan="5" class="muted">Nenhum veículo cadastrado.</td></tr>';
+    : '<tr><td colspan="7" class="muted">Nenhum veículo cadastrado.</td></tr>';
 }
+
+// Texto do modo de gravação (espelha RECORD_MODES do servidor).
+const RECORD_LABEL = {
+  destino: 'Com destino',
+  velocidade: 'Ao passar de 5 km/h',
+  sempre: 'Sempre',
+  desligada: 'Desligada',
+};
 
 $('fPlate').addEventListener('input', () => {
   $('fPlate').value = $('fPlate').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -495,6 +504,7 @@ $('fleetForm').addEventListener('submit', async (e) => {
         plate: $('fPlate').value,
         name: $('fName').value,
         notes: $('fNotes').value,
+        recordMode: $('fRecord').value,
         openvibeToken: $('fToken').value,
       },
     });
@@ -514,6 +524,7 @@ $('fleetBody').addEventListener('click', async (e) => {
     $('fPlate').value = v.plate;
     $('fName').value = v.name;
     $('fNotes').value = v.notes;
+    $('fRecord').value = v.recordMode || 'destino';
     $('fToken').value = '';
     $('fToken').placeholder = v.hasOpenvibeToken ? `Atual: hbt_…${v.openvibeTokenTail} (deixe vazio para manter)` : 'hbt_… (opcional)';
     $('fName').focus();

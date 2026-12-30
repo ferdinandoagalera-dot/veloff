@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo: núcleo de velocidade</title>
+<style>
+  body { margin: 0; padding: 18px; font-family: system-ui, sans-serif; background: #0b0b10; color: #eee; text-align: center; }
+  #sig { font-size: 15px; color: #9aa; }
+  #v { font-size: 104px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; margin-top: 10px; }
+  #unit { color: #9aa; }
+  #st { font-size: 20px; font-weight: 700; margin: 10px 0 4px; }
+  .st-parado { color: #8bffd9; } .st-movendo { color: #00f5ff; } .st-incerto { color: #ffb020; }
+  .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+  .card { background: #16161f; border-radius: 12px; padding: 10px 16px; min-width: 150px; }
+  .card small { color: #9aa; display: block; }
+  .card b { font-size: 26px; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; width: min(320px, 80vw); margin: 12px auto 0; background: #222; border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #8bffd9; transition: width .3s, background .3s; }
+  button { padding: 12px 20px; font-size: 16px; margin-top: 18px; border-radius: 10px; border: 0; background: #00f5ff; color: #000; font-weight: 700; }
+  p { color: #9aa; font-size: 13px; max-width: 520px; margin: 14px auto; }
+</style>
+</head>
+<body>
+<div id="sig">Aguardando GPS…</div>
+<div id="v">0</div>
+<div id="unit">km/h</div>
+<div id="st" class="st-parado">parado</div>
+<div class="bar"><i id="barFill"></i></div>
+<div class="row">
+  <div class="card"><small>Núcleo (Kalman + histerese)</small><b id="kal">0</b></div>
+  <div class="card"><small>Distância ÷ tempo (ingênua)</small><b id="nai">0</b></div>
+  <div class="card"><small>Precisão do GPS</small><b id="acc">—</b></div>
+</div>
+<button id="go" type="button">Iniciar GPS</button>
+<p>Use em HTTPS ou localhost, com o GPS do celular ligado. Os números à esquerda e à direita mostram a diferença entre a abordagem atual e o núcleo; a barra indica a precisão (verde boa, laranja média, vermelha fraca).</p>
+
+<script type="module">
+import { createSpeedoCore, distanceM, SPEED_STATE } from '../js/speedo-core.js';
+
+const core = createSpeedoCore();
+let prev = null;
+const $ = (id) => document.getElementById(id);
+const LABEL = { [SPEED_STATE.STOPPED]: 'parado', [SPEED_STATE.MOVING]: 'movendo', [SPEED_STATE.UNCERTAIN]: 'sinal incerto' };
+
+function onPos(p) {
+  const c = p.coords;
+  const fix = {
+    lat: c.latitude,
+    lon: c.longitude,
+    accuracy: c.accuracy,
+    speed: Number.isFinite(c.speed) ? c.speed : null,
+    speedAccuracy: Number.isFinite(c.speedAccuracy) ? c.speedAccuracy : null,
+    t: p.timestamp,
+  };
+  const o = core.update(fix);
+  // Baseline: distância entre leituras ÷ tempo (sem filtro, como a versão atual do app).
+  let naive = 0;
+  if (prev && fix.t > prev.t) naive = (distanceM(prev, fix) / ((fix.t - prev.t) / 1000)) * 3.6;
+  prev = fix;
+
+  $('v').textContent = Math.round(o.speedKmh);
+  $('kal').textContent = `${Math.round(o.speedKmh)} km/h`;
+  $('nai').textContent = `${Math.round(naive)} km/h`;
+  $('st').textContent = LABEL[o.state] || o.state;
+  $('st').className = `st-${o.state === SPEED_STATE.STOPPED ? 'parado' : o.state === SPEED_STATE.MOVING ? 'movendo' : 'incerto'}`;
+  $('acc').textContent = `±${Math.round(fix.accuracy)} m`;
+  const good = fix.accuracy <= 20;
+  $('barFill').style.width = `${Math.max(5, Math.min(100, 100 - fix.accuracy * 2))}%`;
+  $('barFill').style.background = good ? '#8bffd9' : fix.accuracy <= 50 ? '#ffb020' : '#ff5d7a';
+  $('sig').textContent = o.rejected ? 'leitura descartada (precisão ruim)' : 'GPS ativo';
+}
+
+function onErr(err) {
+  $('sig').textContent = err.code === 1 ? 'Localização bloqueada' : 'Sem sinal de GPS';
+}
+
+$('go').addEventListener('click', () => {
+  if (!('geolocation' in navigator)) { $('sig').textContent = 'Geolocalização indisponível'; return; }
+  navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+  $('go').disabled = true;
+});
+</script>
+</body>
+</html>

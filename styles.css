@@ -2023,3 +2023,38 @@ body.focus-mode .speed-tap { display: flex; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+
+/* Versão, SOBRE e histórico de alterações */
+button.build-tag { background: none; border: 0; padding: 2px 4px; margin: 0; cursor: pointer; color: var(--cyan); border-radius: 6px; }
+button.build-tag:hover, button.build-tag:focus-visible { background: rgba(0, 245, 255, 0.12); outline: none; }
+.about-btn { font-family: var(--font-num); font-size: 0.68rem; font-weight: 900; letter-spacing: 0.12em; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--cyan); background: rgba(0, 245, 255, 0.08); color: var(--cyan); cursor: pointer; white-space: nowrap; }
+.about-btn:hover, .about-btn:focus-visible { background: rgba(0, 245, 255, 0.2); outline: none; }
+.about-dev { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.about-dev small { font-family: var(--font-num); font-size: 0.6rem; letter-spacing: 0.14em; color: var(--muted); }
+.about-dev b { font-size: 1.05rem; letter-spacing: 0.04em; }
+.about-version { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(0, 245, 255, 0.4); background: rgba(0, 245, 255, 0.06); color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.about-version span:first-child { font-size: 0.8rem; color: var(--muted); }
+.about-version b { font-family: var(--font-num); font-size: 1.1rem; }
+.about-version small { color: var(--muted); }
+.about-version-link { color: var(--cyan); font-weight: 700; }
+.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.history-item { padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.1); display: flex; flex-direction: column; gap: 4px; }
+.history-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 0.8rem; color: var(--muted); }
+.history-head b { color: var(--cyan); font-family: var(--font-num); }
+.history-head code { font-size: 0.72rem; }
+.history-subject { font-weight: 700; line-height: 1.35; }
+.history-body { font-size: 0.85rem; color: var(--muted); white-space: pre-line; line-height: 1.4; }
+
+/* Placa obrigatória no primeiro uso */
+.plate-gate-label { display: block; margin-top: 18px; font-family: var(--font-num); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.14em; color: var(--cyan); }
+.plate-gate-input { display: block; width: 100%; margin-top: 6px; padding: 14px 16px; font-family: var(--font-num); font-size: 1.6rem; font-weight: 900; letter-spacing: 0.18em; text-align: center; text-transform: uppercase; color: var(--ink); background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(0, 245, 255, 0.5); border-radius: 12px; }
+.plate-gate-input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.plate-gate-error { margin: 10px 0 0; color: #ff8a8a; font-weight: 700; }
+.welcome-go:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Fase 2: explicação do destino */
+.field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.destino-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.destino-options li { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.destino-options b { font-size: 1rem; color: var(--cyan); }
+.destino-options span { font-size: 0.9rem; line-height: 1.4; color: var(--ink); }

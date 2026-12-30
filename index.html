@@ -42,8 +42,8 @@
   <div class="brand">
     <img id="brandMark" class="brand-mark-img" src="./icons/icon-192.png" alt="" width="26" height="26" title="Toque duas vezes para transmitir ao vivo (emergência)">
     <span class="brand-name">VELOFF</span>
+    <button id="buildTag" class="build-tag" type="button" aria-label="Versão do sistema. Toque para ver o histórico de alterações" title="Histórico de alterações">…</button>
     <span class="brand-tag">GPS HUD</span>
-    <span id="buildTag" class="build-tag">…</span>
     <span class="brand-note">
       <span>Velocidade, trajetos e voz <b>funcionam offline</b></span>
       <span>SQLite no servidor · TXT e IndexedDB no aparelho</span>
@@ -51,7 +51,7 @@
   </div>
   <div class="top-status">
     <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>
-    <a id="siteBtn" class="icon-btn" href="./site/" title="Sobre o VELOFF" aria-label="Sobre o VELOFF (abre o site)" style="width:30px;height:30px;font-size:0.85rem;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:inherit;font-weight:800">i</a>
+    <button id="aboutBtn" class="about-btn" type="button" aria-label="Sobre o VELOFF" title="Sobre o VELOFF">SOBRE</button>
     <button id="tourBtn" class="icon-btn" type="button" aria-label="Guia da tela" title="Guia da tela" style="width:30px;height:30px;font-size:0.85rem">?</button>
     <button id="brightnessToggle" class="icon-btn" type="button" aria-label="Mostrar ou esconder brilho" aria-pressed="false" title="Brilho" style="width:30px;height:30px;font-size:0.85rem">☀</button>
     <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title="">
@@ -448,7 +448,10 @@
     </label>
 
     <div class="field">
-      <label for="destInput">Destino (opcional)</label>
+      <div class="field-label-row">
+        <label for="destInput">Destino (opcional)</label>
+        <button id="destInfoBtn" class="mini-btn" type="button" aria-label="O que é o destino?">O que é?</button>
+      </div>
       <div class="input-row">
         <input id="destInput" type="search" maxlength="160" autocomplete="off" placeholder="Cidade, endereço ou local">
         <button id="destVoiceBtn" class="mini-btn voice-btn" type="button" aria-label="Ditar destino por voz" title="Ditar destino por voz" aria-pressed="false">
@@ -618,6 +621,67 @@
   </div>
   <div class="sheet-actions">
     <button id="geoRetryBtn" class="btn btn-primary" type="button">TENTAR NOVAMENTE</button>
+  </div>
+</section>
+
+<section id="destinoInfoSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="destinoInfoTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">DESTINO</div>
+      <h2 id="destinoInfoTitle">Para que serve o destino?</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <p>O destino é opcional. Escolha o que você quer do trajeto:</p>
+    <ul class="destino-options">
+      <li><b>Só medir a velocidade</b><span>Deixe o destino em branco. O velocímetro mostra velocidade, distância e tempo, sem rota nem previsão de chegada.</span></li>
+      <li><b>Trajeto completo do dia</b><span>Cada trajeto fica salvo no aparelho, com o traçado, a distância e o tempo. No fim do dia você vê o total.</span></li>
+      <li><b>Com destino</b><span>Informe o lugar. O app calcula a rota, mostra quanto falta e a chegada estimada. Precisa de internet para buscar o lugar.</span></li>
+      <li><b>Transmitir ao vivo</b><span>Não faz parte do destino. É o botão INICIAR + VÍDEO, e o painel do veículo pode ligar a gravação sozinho.</span></li>
+    </ul>
+    <button id="destInfoBackBtn" class="btn btn-primary btn-wide" type="button">Entendi</button>
+  </div>
+</section>
+
+<section id="aboutSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">SOBRE</div>
+      <h2 id="aboutTitle">VELOFF</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <p>O VELOFF começou como velocímetro GPS para o carro. Hoje também reúne os trajetos do dia, a transmissão ao vivo e a galeria de gravações de cada veículo, para quem precisa acompanhar a frota.</p>
+    <div class="about-dev">
+      <small>DESENVOLVEDOR</small>
+      <b>FERDINANDO GALERA</b>
+    </div>
+    <button id="aboutVersionBtn" class="about-version" type="button">
+      <span>Versão</span>
+      <b id="aboutVersion">…</b>
+      <small id="aboutDeployed"></small>
+      <span class="about-version-link">Ver histórico de alterações →</span>
+    </button>
+    <a class="btn btn-ghost btn-wide" href="./site/">Abrir o site do VELOFF</a>
+  </div>
+</section>
+
+<section id="historySheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">HISTÓRICO</div>
+      <h2 id="historyTitle">Alterações do sistema</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <p id="historyStatus" class="muted">Carregando histórico…</p>
+    <ol id="historyList" class="history-list"></ol>
   </div>
 </section>
 

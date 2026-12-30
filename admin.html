@@ -112,6 +112,14 @@
         <label>Placa<input id="fPlate" type="text" maxlength="8" placeholder="ABC1D23" required></label>
         <label>Veículo<input id="fName" type="text" maxlength="80" placeholder="Ex.: Fiorino branca"></label>
         <label>Observações<input id="fNotes" type="text" maxlength="500" placeholder="Opcional"></label>
+        <label>Gravação automática
+          <select id="fRecord">
+            <option value="destino">Só quando um destino for iniciado</option>
+            <option value="velocidade">Ao passar de 5 km/h</option>
+            <option value="sempre">Sempre</option>
+            <option value="desligada">Desligada</option>
+          </select>
+        </label>
         <label>Token OpenVibe<input id="fToken" type="password" autocomplete="off" spellcheck="false" placeholder="hbt_… (opcional)"></label>
         <small class="muted">Pegue a chave em <a href="https://openvibe.live/dashboard/controls" target="_blank" rel="noopener">openvibe.live/dashboard/controls</a> (abre em nova aba).</small>
         <button class="btn" type="submit">Salvar</button>
@@ -119,7 +127,7 @@
       <div id="fleetErr" class="err"></div>
       <div class="card" style="overflow-x:auto">
         <table>
-          <thead><tr><th>Placa</th><th>Veículo</th><th>Observações</th><th>OpenVibe</th><th>Último trajeto</th><th></th></tr></thead>
+          <thead><tr><th>Placa</th><th>Veículo</th><th>Observações</th><th>Gravação</th><th>OpenVibe</th><th>Último trajeto</th><th></th></tr></thead>
           <tbody id="fleetBody"></tbody>
         </table>
       </div>

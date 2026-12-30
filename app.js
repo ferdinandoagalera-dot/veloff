@@ -3651,6 +3651,13 @@ function toggleConfigPanel() {
 }
 
 async function saveSettings() {
+  // A placa é obrigatória: os ajustes não aceitam apagá-la nem uma placa fora do padrão.
+  const plateTyped = el.plateInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!PLATE_RE.test(plateTyped)) {
+    el.settingsError.textContent = 'Informe a placa do veículo (ex.: ABC1D23). Sem placa o VELOFF não é usado.';
+    el.settingsError.classList.remove('hidden');
+    return;
+  }
   const volume = clamp(Number(el.volumeRange.value) / 100, 0, 1);
   const limit = clamp(Number(el.overspeedInput.value) || 0, 0, 400);
   const checklist = readChecklistEditor();
@@ -3772,17 +3779,73 @@ async function loadWhipFromServer(verbose = false) {
 }
 
 // Versão publicada ao lado do nome (build.json gravado pelo deploy). Sem o arquivo: dev.
+// Também liga os botões SOBRE, versão e histórico (history.json, gerado pelo deploy a partir do git).
+let buildInfo = null;
+
 async function loadBuildTag() {
   const tag = document.getElementById('buildTag');
-  if (!tag) return;
   try {
     const r = await fetch(`${APP_BASE}/build.json`, { cache: 'no-store' });
-    const b = r.ok ? await r.json() : null;
-    tag.textContent = b ? `v ${b.commit}${b.uncommitted ? '*' : ''}` : 'dev';
-    tag.title = b ? `Publicado em ${b.deployedAt}` : 'Ambiente de desenvolvimento';
+    buildInfo = r.ok ? await r.json() : null;
   } catch {
-    tag.textContent = 'v?';
+    buildInfo = null;
   }
+  const label = buildInfo ? `v${buildInfo.version ?? ''} · ${buildInfo.commit}${buildInfo.uncommitted ? '*' : ''}` : 'dev';
+  if (tag) {
+    tag.textContent = buildInfo ? `v${buildInfo.version ?? ''}` : 'dev';
+    tag.title = buildInfo ? `${label} · publicado em ${buildInfo.deployedAt}` : 'Ambiente de desenvolvimento';
+  }
+  const aboutVersion = document.getElementById('aboutVersion');
+  if (aboutVersion) aboutVersion.textContent = label;
+  const aboutDeployed = document.getElementById('aboutDeployed');
+  if (aboutDeployed) aboutDeployed.textContent = buildInfo ? `Publicado em ${buildInfo.deployedAt}` : '';
+  wireAboutButtons();
+}
+
+let aboutWired = false;
+function wireAboutButtons() {
+  if (aboutWired) return;
+  aboutWired = true;
+  const open = (id) => openSheet(id);
+  document.getElementById('aboutBtn')?.addEventListener('click', () => open('aboutSheet'));
+  document.getElementById('buildTag')?.addEventListener('click', () => openHistory());
+  document.getElementById('aboutVersionBtn')?.addEventListener('click', () => openHistory());
+  document.getElementById('destInfoBtn')?.addEventListener('click', () => open('destinoInfoSheet'));
+  document.getElementById('destInfoBackBtn')?.addEventListener('click', () => open('startSheet'));
+}
+
+// Histórico vem do history.json (um item por commit). Carrega na primeira vez e reutiliza.
+let historyLoaded = false;
+async function openHistory() {
+  openSheet('historySheet');
+  if (historyLoaded) return;
+  const status = document.getElementById('historyStatus');
+  const list = document.getElementById('historyList');
+  try {
+    const r = await fetch(`${APP_BASE}/history.json`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('indisponível');
+    const items = await r.json();
+    historyLoaded = true;
+    status.textContent = `${items.length} versões publicadas.`;
+    list.innerHTML = items.map((it) => `
+      <li class="history-item">
+        <div class="history-head">
+          <b>v${escapeHtml(String(it.version))}</b>
+          <span>${escapeHtml(fmtHistoryDate(it.date))}</span>
+          <code>${escapeHtml(it.hash || '')}</code>
+        </div>
+        <div class="history-subject">${escapeHtml(it.subject || '')}</div>
+        ${it.body ? `<div class="history-body">${escapeHtml(it.body)}</div>` : ''}
+      </li>`).join('');
+  } catch {
+    status.textContent = 'Não consegui carregar o histórico agora. Tente de novo em instantes.';
+  }
+}
+
+function fmtHistoryDate(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso || '';
+  return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 // Mostra ou esconde a barra de brilho (botão ☀ no topo). Começa escondida.
@@ -3805,6 +3868,61 @@ function setCarStatus(registered) {
   if (!el.carStatus) return;
   el.carStatus.classList.toggle('car-ok', registered === true);
   el.carStatus.classList.toggle('car-off', registered !== true);
+}
+
+// Placa Brasil: antiga (AAA1234) ou Mercosul (AAA1B23). Sem placa válida o app não é usado.
+const PLATE_RE = /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/;
+
+// Primeiro uso (ou sem placa salva): não fecha até a placa ser informada e válida.
+function showPlateGate(onDone) {
+  document.getElementById('plateGateRoot')?.remove();
+  const root = document.createElement('div');
+  root.id = 'plateGateRoot';
+  root.className = 'welcome-root';
+  root.innerHTML = `
+    <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="plateGateTitle">
+      <div class="welcome-scroll">
+        <div class="welcome-kicker">PRIMEIRO PASSO</div>
+        <h2 id="plateGateTitle" class="welcome-title">Qual é a placa do veículo?</h2>
+        <p class="welcome-lead">A placa liga este aparelho ao veículo. Os trajetos, os destinos e as gravações ficam guardados pela placa, e o painel de veículos encontra o carro por ela.</p>
+        <label class="plate-gate-label" for="plateGateInput">Placa</label>
+        <input id="plateGateInput" class="plate-gate-input" type="text" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="ABC1D23">
+        <p id="plateGateError" class="plate-gate-error" role="alert" hidden></p>
+        <p class="welcome-note">Sem a placa o VELOFF não é usado. Você pode trocar a placa depois nos ajustes.</p>
+      </div>
+      <div class="welcome-actions">
+        <button type="button" class="welcome-go btn-primary" disabled>Continuar</button>
+      </div>
+    </div>`;
+  document.body.appendChild(root);
+  const input = root.querySelector('#plateGateInput');
+  const go = root.querySelector('.welcome-go');
+  const err = root.querySelector('#plateGateError');
+  const normalize = () => input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  input.addEventListener('input', () => {
+    input.value = normalize();
+    go.disabled = !PLATE_RE.test(input.value);
+    err.hidden = true;
+  });
+  go.addEventListener('click', () => {
+    const plate = normalize();
+    if (!PLATE_RE.test(plate)) {
+      err.textContent = 'Confira a placa. Ex.: ABC1D23 ou ABC1234.';
+      err.hidden = false;
+      return;
+    }
+    state.settings = normalizeSettings({ ...state.settings, plate });
+    if (!saveSettingsLocal(state.settings)) {
+      err.textContent = 'Não consegui salvar a placa neste aparelho.';
+      err.hidden = false;
+      return;
+    }
+    el.plateInput.value = plate;
+    syncVehicle(true);
+    root.remove();
+    onDone?.();
+  });
+  input.focus();
 }
 
 // Checa a placa no servidor só quando muda, ao salvar (force) ou ao voltar a conexão.
@@ -4804,12 +4922,16 @@ async function init() {
   bindVisibilityRail();
   bindEvents();
   el.tourBtn?.addEventListener('click', () => startTour());
-  // Primeira vez no aparelho: boas-vindas e, ao fechar, o guia da tela.
-  if (!welcomeSeen()) {
-    setTimeout(() => showWelcome(() => { if (!tourSeen()) setTimeout(() => startTour(), 400); }), 800);
-  } else if (!tourSeen()) {
-    setTimeout(() => startTour(), 1500);
-  }
+  // Sem placa: o app não é usado até informar uma. Depois: boas-vindas (1ª vez) e guia da tela.
+  const afterPlate = () => {
+    if (!welcomeSeen()) {
+      setTimeout(() => showWelcome(() => { if (!tourSeen()) setTimeout(() => startTour(), 400); }), 300);
+    } else if (!tourSeen()) {
+      setTimeout(() => startTour(), 800);
+    }
+  };
+  if (!PLATE_RE.test(state.settings.plate || '')) showPlateGate(afterPlate);
+  else afterPlate();
   updateNet();
   buildTicks();
   refreshSpeedDisplay();

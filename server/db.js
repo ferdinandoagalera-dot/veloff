@@ -117,6 +117,10 @@ CREATE TABLE IF NOT EXISTS geocode_cache (
 );
 `;
 
+// Modos de gravação do veículo (painel admin). 'velocidade' liga ao passar de RECORD_START_KMH.
+export const RECORD_MODES = ['desligada', 'destino', 'velocidade', 'sempre'];
+export const RECORD_START_KMH = 5;
+
 function parseJson(value, fallback) {
   if (value == null) return fallback;
   try {
@@ -184,6 +188,7 @@ function vehicleFromRow(row) {
     // Canal público da OpenVibe (@usuario), salvo na última consulta que o encontrou ao vivo.
     openvibeChannel: row.openvibe_channel || null,
     openvibeChannelAt: row.openvibe_channel_at || null,
+    recordMode: row.record_mode || 'destino',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -201,6 +206,7 @@ export function openDb(dbPath) {
     'ALTER TABLE devices ADD COLUMN openvibe_token TEXT',
     'ALTER TABLE vehicles ADD COLUMN openvibe_channel TEXT',
     'ALTER TABLE vehicles ADD COLUMN openvibe_channel_at INTEGER',
+    "ALTER TABLE vehicles ADD COLUMN record_mode TEXT NOT NULL DEFAULT 'destino'",
   ]) {
     try { db.exec(sql); } catch { /* coluna já existe */ }
   }
@@ -549,6 +555,10 @@ export function openDb(dbPath) {
 
     setVehicleToken(plate, token) {
       stmt.setVehicleToken.run(token, Date.now(), plate);
+    },
+
+    setVehicleRecordMode(plate, mode) {
+      db.prepare('UPDATE vehicles SET record_mode = ?, updated_at = ? WHERE plate = ?').run(mode, Date.now(), plate);
     },
 
     setVehicleChannel(plate, channel) {

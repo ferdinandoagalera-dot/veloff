@@ -49,7 +49,7 @@ $items = @(
   'live.html', 'live.js', 'live.css',
   'sw.js', 'manifest.webmanifest',
   'js', 'icons', 'vendor', 'fonts',
-  'server', 'server.js', 'package.json', 'README.md', 'site'
+  'server', 'server.js', 'package.json', 'README.md', 'site', 'demo'
 )
 
 $missing = @($items | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_)) })
@@ -79,16 +79,9 @@ try {
     Copy-Item -LiteralPath (Join-Path $root $item) -Destination (Join-Path $stage $item) -Recurse
   }
 
-  # Versão publicada: commit atual e se havia mudanças não commitadas (aparece na tela de login do admin).
-  $commit = (& git -C $root rev-parse --short HEAD 2>$null)
-  $dirty = [bool](& git -C $root status --porcelain 2>$null)
-  $build = [ordered]@{
-    commit     = if ($commit) { $commit.Trim() } else { 'desconhecido' }
-    uncommitted = $dirty
-    deployedAt = (Get-Date).ToString('dd/MM/yyyy HH:mm')
-  }
-  # UTF-8 sem BOM: o navegador não consegue ler JSON com a marca BOM.
-  [System.IO.File]::WriteAllText((Join-Path $stage 'build.json'), ($build | ConvertTo-Json), (New-Object System.Text.UTF8Encoding $false))
+  # Versão publicada (build.json) e histórico de alterações (history.json), gerados a partir do git.
+  & (Join-Path $root 'gen-build-info.ps1') -OutDir $stage
+  if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar build.json/history.json' }
 
   & tar.exe -czf $archive -C $stage .
   if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar arquivo tar.gz' }
