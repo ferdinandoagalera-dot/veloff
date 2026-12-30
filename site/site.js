@@ -368,4 +368,38 @@
       banner.classList.add('is-in');
     }
   }
+
+  /* ---------- Velocidade no suporte do celular (só roda enquanto está na tela) ---------- */
+  const driveVal = $('#driveVal');
+  const driveBar = $('#driveBar');
+  const roadEl = $('.road');
+  if (driveVal && driveBar) {
+    const MAX_KMH = 120;
+    const show = (kmh) => {
+      driveVal.textContent = String(Math.round(kmh));
+      driveBar.style.width = `${Math.min(100, (kmh / MAX_KMH) * 100)}%`;
+      // Quanto mais rápido, mais depressa a estrada passa.
+      if (roadEl) roadEl.style.setProperty('--road-dur', `${Math.max(0.25, 2.2 - kmh / 60).toFixed(2)}s`);
+    };
+    // Perfil de condução: acelera, cruza, freia e acelera de novo.
+    const kmhAt = (t) => Math.max(0, 72 + 34 * Math.sin(t / 2.6) + 9 * Math.sin(t / 0.8));
+    if (reduceMotion) {
+      show(80);
+    } else {
+      const row = driveVal.closest('.banner-row');
+      const t0 = performance.now();
+      let visible = false;
+      let raf = 0;
+      const tick = (now) => {
+        raf = 0;
+        if (!visible) return;
+        if (!document.body.classList.contains('fx-paused')) show(kmhAt((now - t0) / 1000));
+        raf = requestAnimationFrame(tick);
+      };
+      new IntersectionObserver((entries) => {
+        visible = entries.some((e) => e.isIntersecting);
+        if (visible && !raf) raf = requestAnimationFrame(tick);
+      }, { threshold: 0.1 }).observe(row);
+    }
+  }
 })();

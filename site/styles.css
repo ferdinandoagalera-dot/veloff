@@ -914,3 +914,31 @@ h1, h2, h3 {
   .banner img, .banner::after { animation: none; }
 }
 body.fx-paused .banner img, body.fx-paused .banner::after { animation-play-state: paused; }
+
+/* Suporte com celular ao lado do banner: velocidade e estrada em movimento */
+.banner-row { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 28px; align-items: center; max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+.banner-row .banner { max-width: none; margin: 0; }
+.drive-mount { position: relative; justify-self: center; width: 210px; padding-top: 34px; animation: mountSway 7s ease-in-out infinite; }
+.mount-arm { position: absolute; top: 0; left: 50%; width: 150px; height: 10px; margin-left: -75px; border-radius: 6px; background: linear-gradient(90deg, #2a3442, #4b596c, #2a3442); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5); }
+.mount-arm::before { content: ""; position: absolute; left: 50%; top: 8px; width: 16px; height: 46px; margin-left: -8px; border-radius: 8px; background: linear-gradient(90deg, #2a3442, #4b596c, #2a3442); }
+.phone { position: relative; width: 210px; height: 400px; padding: 9px; border-radius: 36px; background: #0d1117; border: 3px solid #26303f; box-shadow: 0 26px 60px rgba(0, 0, 0, 0.6), 0 0 36px rgba(0, 245, 255, 0.18); }
+.phone-screen { position: relative; width: 100%; height: 100%; border-radius: 27px; overflow: hidden; background: linear-gradient(#05131f 0%, #0a1f2e 55%, #061018 100%); }
+.road-view { position: absolute; inset: 0; perspective: 220px; overflow: hidden; }
+.road { position: absolute; left: 50%; bottom: -10%; width: 240%; height: 120%; margin-left: -120%; transform: rotateX(58deg); transform-origin: 50% 100%; background: linear-gradient(180deg, #0f1a26, #16222f); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); background-image: repeating-linear-gradient(180deg, transparent 0 46px, rgba(255, 255, 255, 0.85) 46px 62px); background-size: 100% 124px; background-repeat: repeat-y; animation: roadMove var(--road-dur, 1.2s) linear infinite; }
+.road::before, .road::after { content: ""; position: absolute; top: 0; bottom: 0; width: 6px; background: linear-gradient(180deg, transparent, #ffb020 40%, #ffb020); }
+.road::before { left: 9%; }
+.road::after { right: 9%; }
+@keyframes roadMove { from { background-position: 0 0; } to { background-position: 0 124px; } }
+.drive-hud { position: absolute; left: 0; right: 0; top: 22%; text-align: center; color: #e9fbff; text-shadow: 0 0 18px rgba(0, 245, 255, 0.8); }
+.drive-val { display: block; font-family: var(--font-num, system-ui); font-size: 64px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.drive-hud small { font-size: 12px; font-weight: 800; letter-spacing: 0.14em; color: #8bffd9; }
+.drive-bar { position: absolute; left: 14%; right: 14%; bottom: 14%; height: 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.drive-bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #8bffd9, #00f5ff, #ffb020, #ff3d6e); transition: width 0.15s linear; }
+@keyframes mountSway { 0%, 100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+@media (max-width: 900px) {
+  .banner-row { grid-template-columns: 1fr; gap: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drive-mount, .road { animation: none; }
+}
+body.fx-paused .road, body.fx-paused .drive-mount { animation-play-state: paused; }
