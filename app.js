@@ -1706,6 +1706,7 @@ async function startWhipBroadcast() {
       if (cs === 'connected') {
         state.whip.phase = 'live';
         startVideoHeartbeat();
+        startCamFlipTimer();
         const label = source === 'screen' ? 'tela' : source === 'hud' ? 'câmera + velocímetro' : 'câmera + microfone';
         setWhipStatus(`AO VIVO no OpenVibe · ${label}`);
         updateWhipUI();
@@ -1835,8 +1836,66 @@ async function startEmergencyLive() {
   startWhipBroadcast();
 }
 
+/* ---------- Troca frontal/traseira durante a transmissão ---------- */
+
+// Transmitindo pela câmera (ou câmera + velocímetro): troca a cada 5 min sem derrubar a conexão.
+const CAM_FLIP_MS = 5 * 60 * 1000;
+let camFlipTimer = null;
+
+function startCamFlipTimer() {
+  stopCamFlipTimer();
+  camFlipTimer = setInterval(() => flipBroadcastCamera(), CAM_FLIP_MS);
+}
+
+function stopCamFlipTimer() {
+  if (camFlipTimer) clearInterval(camFlipTimer);
+  camFlipTimer = null;
+}
+
+async function flipBroadcastCamera() {
+  const whip = state.whip;
+  if (whip.phase !== 'live' || !whip.pc || !state.camStream) return;
+  if (whip.source !== 'camera' && whip.source !== 'hud') return;
+  const next = state.camFacing === 'environment' ? 'user' : 'environment';
+  let fresh = null;
+  try {
+    fresh = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: next, width: { ideal: 1280 }, height: { ideal: 1280 } },
+      audio: false,
+    });
+  } catch {
+    showToast('Não consegui trocar a câmera agora');
+    return;
+  }
+  const newTrack = fresh.getVideoTracks()[0];
+  // Se a transmissão terminou enquanto a câmera abria, descarta a nova.
+  if (whip.phase !== 'live' || !whip.pc || !state.camStream || !newTrack) {
+    fresh.getTracks().forEach((t) => t.stop());
+    return;
+  }
+
+  const cam = state.camStream;
+  const oldTrack = cam.getVideoTracks()[0];
+  cam.removeTrack(oldTrack);
+  cam.addTrack(newTrack);
+  oldTrack?.stop();
+  state.camFacing = next;
+  if (el.camVideo) el.camVideo.srcObject = cam;
+  el.camVideo?.play().catch(() => {});
+
+  if (whip.source === 'camera') {
+    // A transmissão envia a própria faixa da câmera: troca a faixa no envio, sem reconectar.
+    const sender = whip.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+    try { await sender?.replaceTrack(newTrack); } catch { /* conexão em troca de estado */ }
+    if (whip.trackEndHandler) newTrack.addEventListener('ended', whip.trackEndHandler, { once: true });
+  }
+  if (el.camStatus) el.camStatus.textContent = `Câmera ligada (${next === 'user' ? 'frente' : 'traseira'})`;
+  showToast(`Câmera trocada: ${next === 'user' ? 'frontal' : 'traseira'}`, 2200);
+}
+
 async function stopWhipBroadcast(reason = '', keepStatus = false) {
   const whip = state.whip;
+  stopCamFlipTimer();
   stopVideoHeartbeat(true);
   const pc = whip.pc;
   const resourceUrl = whip.resourceUrl;
@@ -3450,10 +3509,15 @@ async function requestReturnRoute(destination, origin) {
 
 let gpsPowered;
 
+// Só fala (e toca o aviso), sem banner na tela.
 function setGpsPower(on) {
   if (gpsPowered === on) return;
   gpsPowered = on;
-  announce(on ? 'GPS ligado' : 'GPS desligado', { kind: 'alert' });
+  const volume = state.settings.volume;
+  if (volume <= 0) return;
+  const text = on ? 'GPS ligado' : 'GPS desligado';
+  if (state.settings.sound) { muteMicFor(700); audio.chime('alert', volume); }
+  if (state.settings.voice) { muteMicFor(text.length * 90 + 600); audio.speak(text, { volume, interrupt: false }); }
 }
 
 /* ---------- Placa acima do velocímetro (tela cheia) ---------- */
@@ -4713,6 +4777,8 @@ function bindEvents() {
     else startCamera();
   });
   el.camFlipBtn.addEventListener('click', () => {
+    // Transmitindo: troca sem reabrir a câmera (isso derrubaria a transmissão).
+    if (state.whip.phase === 'live') { flipBroadcastCamera(); return; }
     state.camFacing = state.camFacing === 'environment' ? 'user' : 'environment';
     if (state.camStream) startCamera();
   });

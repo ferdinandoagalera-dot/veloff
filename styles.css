@@ -2119,3 +2119,5 @@ body:has(#configPanel:not(.hidden)),
 body:has(#historyPanel:not(.hidden)),
 body:has(#dataPanel:not(.hidden)) { --ad-h: 90px; }
 body:has(.sheet:not(.hidden)) .sheet-body { padding-bottom: 100px; }
+/* Banner da marca no topo da folha SOBRE */
+.about-banner { display: block; width: 100%; height: auto; border-radius: 14px; margin: 0 0 12px; border: 1px solid rgba(255, 176, 32, 0.25); }
