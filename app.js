@@ -2016,7 +2016,7 @@ function startDestVoice() {
     setDestVoiceUI(false);
     if (el.destVoiceHint?.textContent.startsWith('Ouvindo')) setDestVoiceHint('');
     // Terminou sem ouvir nada: a tela de escuta oferece tentar de novo.
-    if (destVoiceModalOpen() && el.destVoiceTitle.textContent === 'Para onde você vai?') {
+    if (destVoiceModalOpen() && el.destVoiceTitle.textContent === 'DIGA SEU DESTINO') {
       setDestVoiceStatus('Não ouvi nada. Toque em Falar de novo.');
       el.destVoiceRetryBtn.disabled = false;
     }
@@ -2241,7 +2241,7 @@ function openListeningModal() {
   }
   el.destVoiceModal.classList.remove('hidden');
   document.body.classList.add('voice-modal-open');
-  el.destVoiceTitle.textContent = 'Para onde você vai?';
+  el.destVoiceTitle.textContent = 'DIGA SEU DESTINO';
   el.destVoiceText.textContent = 'Fale o destino';
   el.destVoiceResults.replaceChildren();
   el.destVoiceResults.classList.add('hidden');
@@ -2295,7 +2295,7 @@ function startVoiceTrip() {
   el.startError.classList.add('hidden');
   el.startError.textContent = '';
   openListeningModal();
-  speakThenListen('Para onde você vai?');
+  speakThenListen('DIGA SEU DESTINO');
 }
 
 function renderDestResults(results) {
