@@ -41,6 +41,7 @@ const el = {
   gpsStatusBtn: $id('gpsStatusBtn'),
   cityPill: $id('cityPill'),
   syncPill: $id('syncPill'),
+  syncPillTxt: $id('syncPillTxt'),
   speedStage: $id('speedStage'),
   speedTap: $id('speedTap'),
   speedValue: $id('speedValue'),
@@ -116,13 +117,10 @@ const el = {
   brandMark: $id('brandMark'),
   emergencyPin: $id('emergencyPin'),
   plateInput: $id('plateInput'),
-  openvibeKeyInput: $id('openvibeKeyInput'),
-  openvibeStatus: $id('openvibeStatus'),
   dailyGoalInput: $id('dailyGoalInput'),
   dataPanelOpenCheck: $id('dataPanelOpenCheck'),
   gaugeGallery: $id('gaugeGallery'),
   appearanceBtn: $id('appearanceBtn'),
-  openAppearanceFromSettingsBtn: $id('openAppearanceFromSettingsBtn'),
   gaugeMaxInput: $id('gaugeMaxInput'),
   band1Input: $id('band1Input'),
   band2Input: $id('band2Input'),
@@ -424,8 +422,6 @@ let bannerTimer = null;
 let lastRecordToast = 0;
 let deferredPrompt = null;
 let startTripBusy = false;
-// "Seguir sem destino": libera os botões de início sem destino escolhido.
-let startSkipDest = false;
 let activeSheetId = null;
 let checklistRun = 0;
 let checklistTimers = [];
@@ -490,6 +486,11 @@ function updateNet() {
   const on = state.netOnline;
   el.netPill.textContent = on ? 'ONLINE' : 'OFFLINE';
   el.netPill.className = `pill ${on ? 'pill-on' : 'pill-off'}`;
+  // Indicador do rodapé: só internet. Vermelho = sem internet (ligue e verifique); verde = conectado.
+  el.syncPill?.classList.toggle('is-red', !on);
+  el.syncPill?.classList.toggle('is-green', on);
+  if (el.syncPillTxt) el.syncPillTxt.textContent = on ? 'INTERNET OK' : 'SEM INTERNET';
+  el.syncPill?.setAttribute('aria-label', on ? 'Internet conectada' : 'Sem internet');
 }
 
 function autoTripName(ms = Date.now()) {
@@ -2421,17 +2422,11 @@ function resetDestSearch() {
   el.destInput.value = '';
 }
 
-// Os botões de início só aparecem depois de ter destino (escolhido, digitado ou "seguir sem destino").
+// Os botões INICIAR só aparecem depois de ter destino (escolhido ou digitado). SEM DESTINO fica sempre visível.
 function updateStartActions() {
   if (!el.startSheet) return;
-  const hasDest = Boolean(state.selectedDestination || el.destInput.value.trim() || startSkipDest);
+  const hasDest = Boolean(state.selectedDestination || el.destInput.value.trim());
   el.startSheet.classList.toggle('awaiting-dest', !hasDest);
-  // Sem destino: trajeto aberto, então os botões dizem o que fazem de fato (registrar, com ou sem transmitir).
-  el.startSheet.classList.toggle('open-trip', startSkipDest);
-  const mainLabel = el.startTripBtn?.querySelector('span:last-child');
-  const videoLabel = el.startVideoBtn?.querySelector('span:last-child');
-  if (mainLabel) mainLabel.textContent = startSkipDest ? 'SÓ REGISTRAR' : 'INICIAR';
-  if (videoLabel) videoLabel.textContent = startSkipDest ? 'REGISTRAR + TRANSMITIR' : 'INICIAR + VÍDEO';
 }
 
 function openStartSheet({ voice = false } = {}) {
@@ -2440,7 +2435,6 @@ function openStartSheet({ voice = false } = {}) {
     return;
   }
   el.tripNameInput.value = autoTripName();
-  startSkipDest = false;
   resetDestSearch();
   el.liveCheck.checked = state.settings.liveDefault;
   el.startError.classList.add('hidden');
@@ -2523,7 +2517,6 @@ function startVoiceTrip() {
   }
   // Prepara os campos do trajeto (nome, compartilhamento) para a tela de início que vem depois do destino.
   el.tripNameInput.value = autoTripName();
-  startSkipDest = false;
   resetDestSearch();
   el.liveCheck.checked = state.settings.liveDefault;
   el.startError.classList.add('hidden');
@@ -2931,10 +2924,7 @@ function syncState(status) {
 function renderHistorySyncPill(status) {
   if (!status) return;
   lastSyncStatus = status;
-  const s = syncState(status);
-  el.syncPill.classList.toggle('is-red', s.color === 'red');
-  el.syncPill.classList.toggle('is-green', s.color === 'green');
-  el.syncPill.setAttribute('aria-label', `Envio ao servidor: ${s.title}. Toque para detalhes`);
+  // O indicador do rodapé mostra só a internet (updateNet); o envio fica nos detalhes.
   if (activeSheetId === 'syncSheet') paintSyncSheet();
 }
 
@@ -3640,15 +3630,15 @@ function buildReminderConfig() {
   };
 }
 
-async function startTrip({ withVideo = false } = {}) {
+async function startTrip({ withVideo = false, noDest = false } = {}) {
   if (startTripBusy) return;
   if (state.activeTrip) return;
   audio.unlock();
   const existing = state.speed.lastFix;
   const startPos = existing ? { lat: existing.lat, lon: existing.lon } : null;
   const name = el.tripNameInput.value.trim() || autoTripName();
-  const dest = state.selectedDestination;
-  const typedDest = el.destInput.value.trim();
+  const dest = noDest ? null : state.selectedDestination;
+  const typedDest = noDest ? '' : el.destInput.value.trim();
   const wantShare = el.liveCheck.checked;
   startTripBusy = true;
   el.startTripBtn.disabled = true;
@@ -4181,11 +4171,6 @@ async function saveSettings() {
   renderGoalRail();
   closeConfigPanel();
   syncVehicle(true);
-  const openvibeKey = el.openvibeKeyInput.value.trim();
-  if (openvibeKey) {
-    el.openvibeKeyInput.value = '';
-    saveOpenvibeKey(openvibeKey);
-  }
   showToast('Configuração salva');
 }
 
@@ -4978,10 +4963,6 @@ function bindEvents() {
     if (activeSheetId === 'appearanceSheet') closeSheets();
     else openSheet('appearanceSheet');
   });
-  el.openAppearanceFromSettingsBtn?.addEventListener('click', () => {
-    closeConfigPanel();
-    openSheet('appearanceSheet');
-  });
   el.configCloseBtn.addEventListener('click', closeConfigPanel);
   document.addEventListener('click', (e) => {
     if (el.configPanel.classList.contains('hidden')) return;
@@ -5131,11 +5112,10 @@ function bindEvents() {
     runDestSearch();
     updateStartActions();
   });
+  // SEM DESTINO: entra em tela cheia e inicia já. Vídeo só se o ajuste "sem destino" estiver marcado.
   el.skipDestBtn?.addEventListener('click', () => {
-    startSkipDest = true;
-    // Ajuste ligado: sem destino já inicia com vídeo, sem a pergunta. Desligado: mostra a escolha de transmitir.
-    if (state.settings.skipVideoAuto) { startTrip({ withVideo: true }); return; }
-    updateStartActions();
+    if (!state.focusMode) toggleFullscreen();
+    startTrip({ withVideo: state.settings.skipVideoAuto, noDest: true });
   });
   el.destVoiceBtn?.addEventListener('click', () => {
     if (destVoice.active) {

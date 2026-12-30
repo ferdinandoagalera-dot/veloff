@@ -1222,21 +1222,7 @@ body.checklist-open { overflow: hidden; }
 @media (hover: hover) {
   .start-btn:hover { filter: brightness(1.08); }
 }
-.skip-dest-btn {
-  display: none;
-  align-self: center;
-  padding: 8px 12px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.sheet.awaiting-dest .skip-dest-btn { display: inline-flex; }
+.skip-dest-btn { width: 100%; }
 @keyframes startActionsIn { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes startShine { 0%, 55% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 @media (prefers-reduced-motion: reduce) {
@@ -2136,7 +2122,8 @@ body.trip-live .appearance-fab:not(.fab-tela) { display: none !important; }
 body.focus-mode .speak-num-btn { display: inline-flex; align-items: center; gap: 6px; margin: 4px auto 0; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255, 176, 32, 0.6); background: rgba(5, 6, 13, 0.6); color: #ffb020; font: 800 0.9rem/1 system-ui, sans-serif; cursor: pointer; }
 body.focus-mode .speak-num-btn[aria-pressed="true"] { background: #ffb020; color: #05060d; }
 /* Indicador de envio: bolinha verde (tudo certo) ou vermelha (atenção). Toque abre a folha de detalhes. */
-.sync-dot { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(5, 6, 13, 0.6); cursor: pointer; font-size: 14px; line-height: 1; padding: 0; }
+.sync-dot { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(5, 6, 13, 0.6); cursor: pointer; font: 800 0.8rem/1 system-ui, sans-serif; letter-spacing: 0.04em; }
+.sync-dot-ico { font-size: 12px; }
 .sync-dot.is-green { color: #2dffb3; box-shadow: 0 0 12px rgba(45, 255, 179, 0.5); }
 .sync-dot.is-red { color: #ff3b55; box-shadow: 0 0 12px rgba(255, 59, 85, 0.6); animation: syncBlink 1.2s ease-in-out infinite; }
 .sync-dot-big { font-size: 18px; }
@@ -2177,10 +2164,10 @@ body.focus-mode .speak-num-btn[aria-pressed="true"] { background: #ffb020; color
 @media (prefers-reduced-motion: reduce) { #menuSheet, #menuSheet .menu-item { animation: none !important; } }
 
 /* Rodapé de status (leads): GPS, internet, envio, transmissão e placa. Sempre visível; a barra de opções fica acima dele. */
-:root { --leads-h: 34px; --ad-h: var(--leads-h); }
-.status-leads { position: fixed; left: 0; right: 0; bottom: 0; z-index: 85; height: var(--leads-h); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 255, 255, 0.08); }
+:root { --leads-h: 42px; --ad-h: var(--leads-h); }
+.status-leads { position: fixed; left: 0; right: 0; bottom: 0; z-index: 85; height: var(--leads-h); display: flex; align-items: center; justify-content: center; gap: 18px; padding: 0 12px; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .status-leads > * { flex: 0 0 auto; }
-.status-leads .gps-dot, .status-leads .sync-dot { transform: scale(0.8); }
+.status-leads .gps-dot { transform: scale(0.9); }
 
 /* Opções agora ficam só no menu redondo (à direita). A barra de baixo sai; o rodapé de status fica no lugar. */
 .function-bar { display: none !important; }
@@ -2188,7 +2175,7 @@ body { padding-bottom: calc(var(--leads-h) + env(safe-area-inset-bottom)) !impor
 
 /* Só o ☰ fica flutuando. Tela aparece sozinha durante o trajeto (o menu fica bloqueado nele). */
 .appearance-fab:not(.fab-menu):not(.fab-tela) { display: none !important; }
-body.trip-live .appearance-fab.fab-tela { display: inline-flex !important; bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom))) !important; }
+body.trip-live:not(.focus-mode) .appearance-fab.fab-tela { display: inline-flex !important; bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom))) !important; }
 
 
 /* Menu flutuante: folha compacta, encostada na barra de status, sem corte da grade */
@@ -2235,17 +2222,9 @@ body:not(.focus-mode) { --ad-h: var(--leads-h) !important; }
 @keyframes menuBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { #menuSheet .menu-item span, .menu-state.is-live .menu-dot, .menu-state.is-paused .menu-dot, #menuSheet.in-trip .menu-item[data-menu-target="finishBtn"] span { animation: none !important; } }
 
-/* Sem destino: botão grande e pergunta de transmissão (trajeto aberto, só registra horários) */
-.skip-dest-btn { width: 100%; min-height: 54px; border-radius: 16px; border: 1px solid rgba(45, 255, 179, 0.6); background: linear-gradient(160deg, rgba(45, 255, 179, 0.22), rgba(0, 245, 255, 0.12)); color: #e8fff7; font: 900 1.05rem/1 system-ui, sans-serif; letter-spacing: 0.08em; cursor: pointer; box-shadow: 0 0 24px rgba(45, 255, 179, 0.25); animation: skipPulse 2.4s ease-in-out infinite; }
-.skip-dest-btn:active { transform: scale(0.97); }
-@keyframes skipPulse { 0%, 100% { box-shadow: 0 0 18px rgba(45, 255, 179, 0.2); } 50% { box-shadow: 0 0 30px rgba(45, 255, 179, 0.45); } }
-.skip-hint { display: none; margin: 0; font-size: 0.9rem; color: #bfe9ff; line-height: 1.45; }
-.sheet.open-trip .skip-hint { display: block; }
-.sheet.open-trip .skip-dest-btn { display: none; }
-@media (prefers-reduced-motion: reduce) { .skip-dest-btn { animation: none; } }
 
 /* Tela: círculo flutuante logo acima do ☰ (sempre visível, também durante o trajeto) */
-body .appearance-fab.fab-tela, body.trip-live .appearance-fab.fab-tela { display: inline-flex !important; bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 66px) !important; }
+body:not(.focus-mode) .appearance-fab.fab-tela, body.trip-live:not(.focus-mode) .appearance-fab.fab-tela { display: inline-flex !important; bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 66px) !important; }
 
 /* Ícone de expandir (tela cheia): SVG centralizado */
 .icon-expand { display: flex; align-items: center; justify-content: center; line-height: 0; }
@@ -2263,3 +2242,14 @@ body .appearance-fab.fab-tela, body.trip-live .appearance-fab.fab-tela { display
 .appearance-fab.fab-tela, .appearance-fab.fab-menu { align-items: center; justify-content: center; }
 .icon-menu { display: flex; align-items: center; justify-content: center; line-height: 0; }
 .icon-menu svg, .icon-expand svg { display: block; }
+
+/* Tela cheia: só velocímetro e informações; sem rodapé de status e sem espaço reservado embaixo */
+body.focus-mode #statusLeads { display: none !important; }
+body.focus-mode { padding-bottom: 0 !important; }
+
+/* Indicador de internet: Wi-Fi normal (verde) ou cortado (vermelho) */
+.sync-dot .wifi-off { display: none; }
+.sync-dot.is-red .wifi-off { display: inline-block; }
+.sync-dot.is-red .wifi-on { display: none; }
+.sync-dot-ico svg { display: block; }
+.sync-pill-txt { white-space: nowrap; }
