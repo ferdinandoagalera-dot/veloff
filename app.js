@@ -3456,84 +3456,6 @@ function setGpsPower(on) {
   announce(on ? 'GPS ligado' : 'GPS desligado', { kind: 'alert' });
 }
 
-/* ---------- Velocímetro arrastável (tela grande) ---------- */
-
-// Segure o número por meio segundo e arraste: o velocímetro inteiro se move. A posição fica no aparelho.
-const SPEED_POS_KEY = 'veloff.speedPos';
-const DRAG_MIN_WIDTH = 900;
-const DRAG_HOLD_MS = 500;
-
-function readSpeedPos() {
-  try {
-    const p = JSON.parse(localStorage.getItem(SPEED_POS_KEY) || 'null');
-    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
-  } catch { /* ignore */ }
-  return { x: 0, y: 0 };
-}
-
-function applySpeedPos(pos = readSpeedPos()) {
-  const stage = el.speedStage;
-  if (!stage) return;
-  stage.style.transform = window.innerWidth >= DRAG_MIN_WIDTH && (pos.x || pos.y) ? `translate(${pos.x}px, ${pos.y}px)` : '';
-}
-
-function setupSpeedDrag() {
-  const stage = el.speedStage;
-  const hit = el.speedValue;
-  if (!stage || !hit) return;
-  let holdTimer = null;
-  let drag = null;
-  let justDragged = false;
-
-  const cancelHold = () => { clearTimeout(holdTimer); holdTimer = null; };
-
-  hit.addEventListener('pointerdown', (e) => {
-    if (window.innerWidth < DRAG_MIN_WIDTH) return;
-    const start = readSpeedPos();
-    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: start.x, y: start.y, moving: false, last: null };
-    holdTimer = setTimeout(() => {
-      if (!drag) return;
-      drag.moving = true;
-      stage.classList.add('moving');
-      hit.setPointerCapture?.(drag.id);
-    }, DRAG_HOLD_MS);
-  });
-
-  hit.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    if (!drag.moving) {
-      // Mexeu antes de segurar o suficiente: é um arraste de rolagem/toque comum, não mover o velocímetro.
-      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { cancelHold(); drag = null; }
-      return;
-    }
-    drag.last = { x: drag.x + e.clientX - drag.sx, y: drag.y + e.clientY - drag.sy };
-    stage.style.transform = `translate(${drag.last.x}px, ${drag.last.y}px)`;
-  });
-
-  const finish = () => {
-    cancelHold();
-    if (drag?.moving) {
-      stage.classList.remove('moving');
-      if (drag.last) localStorage.setItem(SPEED_POS_KEY, JSON.stringify(drag.last));
-      // O toque que fecha o arraste não deve abrir o ditado de destino.
-      justDragged = true;
-      setTimeout(() => { justDragged = false; }, 300);
-    }
-    drag = null;
-  };
-  hit.addEventListener('pointerup', finish);
-  hit.addEventListener('pointercancel', finish);
-
-  hit.addEventListener('click', (e) => {
-    if (!justDragged) return;
-    justDragged = false;
-    e.stopImmediatePropagation();
-    e.preventDefault();
-  }, true);
-
-  window.addEventListener('resize', () => applySpeedPos());
-}
-
 /* ---------- Placa acima do velocímetro (tela cheia) ---------- */
 
 function refreshFocusPlate() {
@@ -5217,8 +5139,7 @@ async function init() {
   applySpeedFont(state.settings.speedFont);
   renderGaugeGallery();
   loadScenarios();
-  applySpeedPos();
-  setupSpeedDrag();
+  setupAdBanner();
   refreshFocusPlate();
   applyGaugeStyle(state.settings.gaugeStyle);
   bindVisibilityRail();
@@ -5286,3 +5207,19 @@ init().catch((err) => {
   console.error('[VELOFF] falha ao iniciar', err);
   showToast('O VELOFF não abriu direito. Recarregue a página.', 5000);
 });
+
+/* ---------- Banner de publicidade (AdSense) ---------- */
+
+// O banner só aparece quando a tela tem espaço para ele (CSS). Empurra o anúncio só quando o bloco ganha largura,
+// porque o AdSense não preenche um bloco escondido.
+function setupAdBanner() {
+  const ins = document.querySelector('#adBottom ins.adsbygoogle');
+  if (!ins || !('ResizeObserver' in window)) return;
+  const ro = new ResizeObserver(() => {
+    if (ins.dataset.pushed || ins.getBoundingClientRect().width < 250) return;
+    ins.dataset.pushed = '1';
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch { /* bloqueador de anúncios */ }
+    ro.disconnect();
+  });
+  ro.observe(ins);
+}
