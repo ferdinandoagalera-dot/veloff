@@ -942,3 +942,9 @@ body.fx-paused .banner img, body.fx-paused .banner::after { animation-play-state
   .drive-mount, .road { animation: none; }
 }
 body.fx-paused .road, body.fx-paused .drive-mount { animation-play-state: paused; }
+
+/* Fundo animado (site.gif) atrás de toda a landing. Escurecido para o texto continuar nítido. */
+.site-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(180deg, rgba(5, 6, 13, 0.8) 0%, rgba(5, 6, 13, 0.72) 45%, rgba(5, 6, 13, 0.9) 100%), url("assets/img/site.gif") center / cover no-repeat, var(--bg); }
+body.fx-paused .site-bg { background-image: none; }
+@media (prefers-reduced-motion: reduce) { .site-bg { background-image: none; } }
+@media (max-width: 700px) { .site-bg { background-image: linear-gradient(180deg, rgba(5, 6, 13, 0.85), rgba(5, 6, 13, 0.92)); } }
