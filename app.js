@@ -712,27 +712,49 @@ function renderScenarioGallery() {
       ? `${scenarioList.length} cenário(s) para o fundo em tela cheia`
       : 'Nenhum cenário publicado ainda';
   }
-  const options = [{ file: '', name: 'Sem cenário' }, ...scenarioList.map((f) => ({ file: f, name: scenarioLabel(f) }))];
+  const options = [
+    { file: RANDOM_SCENARIO, name: 'Aleatório' },
+    { file: '', name: 'Sem cenário' },
+    ...scenarioList.map((f) => ({ file: f, name: scenarioLabel(f) })),
+  ];
   host.innerHTML = options.map((o) => `
     <button class="scenario-option" type="button" data-scenario-choice="${escapeHtml(o.file)}" aria-pressed="false" title="${escapeHtml(o.name)}">
-      ${o.file
-        ? `<img src="${escapeHtml(scenarioThumbUrl(o.file))}" alt="" loading="lazy" decoding="async">`
-        : '<span class="scenario-none" aria-hidden="true">✕</span>'}
+      ${o.file === RANDOM_SCENARIO
+        ? '<span class="scenario-none" aria-hidden="true">🎲</span>'
+        : o.file
+          ? `<img src="${escapeHtml(scenarioThumbUrl(o.file))}" alt="" loading="lazy" decoding="async">`
+          : '<span class="scenario-none" aria-hidden="true">✕</span>'}
       <span class="scenario-name">${escapeHtml(o.name)}</span>
     </button>`).join('');
 }
 
 // Aplica o cenário no fundo. Só o fundo recebe o blur (CSS); o velocímetro fica nítido.
 // null (padrão) = primeiro cenário da lista; '' = sem cenário; nome desconhecido = primeiro cenário.
+// Cenário "aleatório": troca a cada 5 km de trajeto; recomeça a contagem ao iniciar um trajeto.
+const RANDOM_SCENARIO = 'random';
+const RANDOM_STEP_M = 5000;
+let randomScenarioFile = '';
+let randomNextAtM = RANDOM_STEP_M;
+
+function pickRandomScenario(avoid) {
+  const pool = scenarioList.filter((f) => f !== avoid);
+  const list = pool.length ? pool : scenarioList;
+  return list[Math.floor(Math.random() * list.length)] || '';
+}
+
 function applyScenario(file) {
   let ok;
-  if (file === '') ok = '';
+  if (file === RANDOM_SCENARIO) {
+    if (!scenarioList.includes(randomScenarioFile)) randomScenarioFile = pickRandomScenario('');
+    ok = randomScenarioFile;
+  } else if (file === '') ok = '';
   else if (file && scenarioList.includes(file)) ok = file;
   else ok = scenarioList[0] || '';
+  const pressed = file === RANDOM_SCENARIO ? RANDOM_SCENARIO : ok;
   document.body.classList.toggle('has-scenario', !!ok);
   document.body.style.setProperty('--scenario', ok ? `url("${scenarioUrl(ok)}")` : 'none');
   document.querySelectorAll('[data-scenario-choice]').forEach((b) => {
-    b.setAttribute('aria-pressed', b.dataset.scenarioChoice === ok ? 'true' : 'false');
+    b.setAttribute('aria-pressed', b.dataset.scenarioChoice === pressed ? 'true' : 'false');
   });
   // Centraliza o cenário escolhido no carrossel (só rola o carrossel, não a página).
   const track = document.getElementById('scenarioGallery');
@@ -748,6 +770,13 @@ function selectScenario(file) {
   saveSettingsLocal(state.settings);
 }
 
+function rotateRandomScenario() {
+  randomNextAtM += RANDOM_STEP_M;
+  if (state.settings.gaugeScenario !== RANDOM_SCENARIO) return;
+  randomScenarioFile = pickRandomScenario(randomScenarioFile);
+  applyScenario(RANDOM_SCENARIO);
+}
+
 function stepScenario(dir) {
   const track = document.getElementById('scenarioGallery');
   if (track) track.scrollBy({ left: dir * track.clientWidth * 0.8, behavior: 'smooth' });
@@ -756,6 +785,11 @@ function stepScenario(dir) {
 document.getElementById('scenarioGallery')?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-scenario-choice]');
   if (btn) selectScenario(btn.dataset.scenarioChoice);
+});
+
+// Ícone de início na barra de funções: leva para a página inicial do site.
+document.getElementById('homeBtn')?.addEventListener('click', () => {
+  location.href = `${APP_BASE}/site/`;
 });
 
 document.querySelector('.scenario-carousel')?.addEventListener('click', (e) => {
@@ -3261,6 +3295,7 @@ function onPosition(pos) {
       const minStep = Math.max(0.8, acc * 0.12);
       if (stepSpeed < 90 && stepSpeed > 0.3 && d > minStep) trip.distanceM += d;
     }
+    if (trip.distanceM >= randomNextAtM) rotateRandomScenario();
     if (kmh >= MOVING_SPEED) trip.movingMs += Math.min(dt, 5) * 1000;
     if (accepted) {
       const margin = acc <= 25 ? 0.2 : acc <= 45 ? 2 : 5;
@@ -3487,6 +3522,8 @@ async function startTrip({ withVideo = false } = {}) {
     state.activeTrip = trip;
     state.activePoints = [];
     state.activeEvents = [];
+    randomNextAtM = RANDOM_STEP_M;
+    if (state.settings.gaugeScenario === RANDOM_SCENARIO) applyScenario(RANDOM_SCENARIO);
     state.pendingRecords = [];
     state.nextSeq = 1;
     state.chunkOrder = 1;
