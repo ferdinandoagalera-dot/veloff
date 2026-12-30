@@ -2106,7 +2106,7 @@ body.focus-mode .focus-plate-txt {
 }
 
 /* Banner 728x90 (AdSense): fica no rodapé, ocupa espaço no layout e empurra os controles fixos para cima (--ad-h) */
-.ad-bottom { display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 80; height: 90px; align-items: center; justify-content: center; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 176, 32, 0.25); }
+.ad-bottom { display: none; position: fixed; left: 0; right: 0; bottom: var(--leads-h); z-index: 80; height: 90px; align-items: center; justify-content: center; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 176, 32, 0.25); }
 .ad-bottom ins { display: block; width: 100%; max-width: 728px; height: 90px; }
 body.focus-mode .ad-bottom,
 body:has(.sheet:not(.hidden)) .ad-bottom,
@@ -2117,7 +2117,149 @@ body.focus-mode,
 body:has(.sheet:not(.hidden)),
 body:has(#configPanel:not(.hidden)),
 body:has(#historyPanel:not(.hidden)),
-body:has(#dataPanel:not(.hidden)) { --ad-h: 90px; }
+body:has(#dataPanel:not(.hidden)) { --ad-h: calc(90px + var(--leads-h)); }
 body:has(.sheet:not(.hidden)) .sheet-body { padding-bottom: 100px; }
 /* Banner da marca no topo da folha SOBRE */
 .about-banner { display: block; width: 100%; height: auto; border-radius: 14px; margin: 0 0 12px; border: 1px solid rgba(255, 176, 32, 0.25); }
+
+/* Botoes flutuantes empilhados acima do Aa: Tela (1o acima) e Camera (2o acima) */
+.appearance-fab.fab-tela { bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 66px); }
+.appearance-fab.fab-cam { bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 132px); }
+.appearance-fab.fab-tela span, .appearance-fab.fab-cam span { font-size: 1.25rem; }
+
+/* Trajeto em andamento (nao pausado): so o botao de tela cheia fica disponivel */
+body.trip-live .function-bar,
+body.trip-live .appearance-fab:not(.fab-tela) { display: none !important; }
+
+/* Falar a velocidade (somente na tela cheia) */
+.speak-num-btn { display: none; }
+body.focus-mode .speak-num-btn { display: inline-flex; align-items: center; gap: 6px; margin: 4px auto 0; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255, 176, 32, 0.6); background: rgba(5, 6, 13, 0.6); color: #ffb020; font: 800 0.9rem/1 system-ui, sans-serif; cursor: pointer; }
+body.focus-mode .speak-num-btn[aria-pressed="true"] { background: #ffb020; color: #05060d; }
+/* Indicador de envio: bolinha verde (tudo certo) ou vermelha (atenção). Toque abre a folha de detalhes. */
+.sync-dot { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(5, 6, 13, 0.6); cursor: pointer; font-size: 14px; line-height: 1; padding: 0; }
+.sync-dot.is-green { color: #2dffb3; box-shadow: 0 0 12px rgba(45, 255, 179, 0.5); }
+.sync-dot.is-red { color: #ff3b55; box-shadow: 0 0 12px rgba(255, 59, 85, 0.6); animation: syncBlink 1.2s ease-in-out infinite; }
+.sync-dot-big { font-size: 18px; }
+.sync-dot-big.is-green { color: #2dffb3; }
+.sync-dot-big.is-red { color: #ff3b55; }
+.sync-state { margin: 6px 0 10px; font-size: 1.05rem; }
+@keyframes syncBlink { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .sync-dot.is-red { animation: none; } }
+
+/* Menu redondo (acima do Aa): empilhado com Tela e Câmera */
+.appearance-fab.fab-menu { bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 66px); }
+.appearance-fab.fab-tela { bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 132px); }
+.appearance-fab.fab-cam { bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 198px); }
+.appearance-fab.fab-menu span { font-size: 1.3rem; }
+
+/* Folha do menu: grade de opções */
+.menu-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.menu-item { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 6px; border-radius: 16px; border: 1px solid rgba(255, 176, 32, 0.3); background: rgba(5, 6, 13, 0.6); color: #fff; font: inherit; cursor: pointer; }
+.menu-item span { font-size: 1.5rem; line-height: 1; }
+.menu-item b { font-size: 0.78rem; letter-spacing: 0.04em; }
+.menu-item:active { transform: scale(0.95); background: #ffb020; color: #05060d; }
+
+/* Abertura e fechamento do menu: a folha desliza e some suave; as opções entram em sequência */
+@keyframes menuIn { from { opacity: 0; transform: translate(-50%, 14px) scale(0.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes menuOut { from { opacity: 1; transform: translate(-50%, 0) scale(1); } to { opacity: 0; transform: translate(-50%, 14px) scale(0.97); } }
+@keyframes menuItemIn { from { opacity: 0; transform: translateY(8px) scale(0.9); } to { opacity: 1; transform: none; } }
+#menuSheet:not(.hidden):not(.closing) { animation: menuIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+#menuSheet.closing { animation: menuOut 0.22s ease-in both; pointer-events: none; }
+#menuSheet:not(.hidden):not(.closing) .menu-item { animation: menuItemIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(2) { animation-delay: 0.03s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(3) { animation-delay: 0.06s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(4) { animation-delay: 0.09s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(5) { animation-delay: 0.12s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(6) { animation-delay: 0.15s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(7) { animation-delay: 0.18s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(8) { animation-delay: 0.21s; }
+#menuSheet:not(.hidden):not(.closing) .menu-item:nth-child(9) { animation-delay: 0.24s; }
+@media (prefers-reduced-motion: reduce) { #menuSheet, #menuSheet .menu-item { animation: none !important; } }
+
+/* Rodapé de status (leads): GPS, internet, envio, transmissão e placa. Sempre visível; a barra de opções fica acima dele. */
+:root { --leads-h: 34px; --ad-h: var(--leads-h); }
+.status-leads { position: fixed; left: 0; right: 0; bottom: 0; z-index: 85; height: var(--leads-h); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.status-leads > * { flex: 0 0 auto; }
+.status-leads .gps-dot, .status-leads .sync-dot { transform: scale(0.8); }
+
+/* Opções agora ficam só no menu redondo (à direita). A barra de baixo sai; o rodapé de status fica no lugar. */
+.function-bar { display: none !important; }
+body { padding-bottom: calc(var(--leads-h) + env(safe-area-inset-bottom)) !important; }
+
+/* Só o ☰ fica flutuando. Tela aparece sozinha durante o trajeto (o menu fica bloqueado nele). */
+.appearance-fab:not(.fab-menu):not(.fab-tela) { display: none !important; }
+body.trip-live .appearance-fab.fab-tela { display: inline-flex !important; bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom))) !important; }
+
+
+/* Menu flutuante: folha compacta, encostada na barra de status, sem corte da grade */
+#menuSheet { bottom: calc(var(--ad-h, 0px) + 6px); max-height: none; overflow: visible; }
+#menuSheet .sheet-body { overflow: visible; max-height: none; }
+#menuSheet .sheet-head { padding: 6px 16px 4px; }
+#menuSheet .menu-grid { padding: 4px 12px 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#menuSheet .menu-item { padding: 8px 4px; border-radius: 14px; gap: 2px; }
+#menuSheet .menu-item span { font-size: 1.25rem; }
+#menuSheet .menu-item b { font-size: 0.7rem; }
+
+/* ☰ desce para o canto, logo acima da barra de status (o Aa saiu do canto) */
+.appearance-fab.fab-menu { bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom))) !important; }
+
+/* Banner AdSense: altura fixa de 90 px (o anúncio automático cresce e cobria as folhas).
+   Sem anúncio preenchido (unfilled), o banner some e não reserva espaço. */
+.ad-bottom { height: 90px !important; overflow: hidden; }
+.ad-bottom ins.adsbygoogle { height: 90px !important; max-height: 90px !important; overflow: hidden; }
+.ad-bottom:has(ins[data-ad-status="unfilled"]) { display: none !important; }
+body:has(ins[data-ad-status="unfilled"]) { --ad-h: var(--leads-h) !important; }
+
+/* Anúncio só na tela cheia. Na tela principal, nas folhas e nos painéis ele não aparece e não cobre nada. */
+body:not(.focus-mode) .ad-bottom { display: none !important; }
+body:not(.focus-mode) { --ad-h: var(--leads-h) !important; }
+
+/* Menu com trajeto: estado no topo e opções de trajeto com destaque */
+[hidden] { display: none !important; }
+.menu-state { display: flex; align-items: center; gap: 10px; margin: 0 16px 10px; padding: 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.85rem; font-weight: 700; letter-spacing: 0.03em; }
+.menu-dot { width: 10px; height: 10px; border-radius: 50%; background: #5b6280; flex: 0 0 auto; }
+.menu-state.is-live .menu-dot { background: #2dffb3; animation: menuPulse 1.4s ease-in-out infinite; }
+.menu-state.is-paused .menu-dot { background: #ffd166; animation: menuPulse 2.2s ease-in-out infinite; }
+.menu-state.is-live { color: #2dffb3; }
+.menu-state.is-paused { color: #ffd166; }
+@keyframes menuPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(45, 255, 179, 0.55); } 50% { box-shadow: 0 0 0 7px rgba(45, 255, 179, 0); } }
+#menuSheet .menu-item span { animation: menuFloat 3.2s ease-in-out infinite; }
+#menuSheet .menu-item:nth-child(2n) span { animation-delay: 0.6s; }
+#menuSheet .menu-item:nth-child(3n) span { animation-delay: 1.2s; }
+@keyframes menuFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+#menuSheet .menu-item { transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease; }
+#menuSheet .menu-item:hover { transform: translateY(-2px); border-color: rgba(0, 245, 255, 0.6); box-shadow: 0 8px 20px rgba(0, 245, 255, 0.18); }
+#menuSheet.in-trip .menu-item[data-menu-scope="trip"] { border-color: rgba(45, 255, 179, 0.45); }
+#menuSheet.in-trip .menu-item[data-menu-target="finishBtn"] { border-color: rgba(255, 59, 85, 0.6); color: #ffb3bf; }
+#menuSheet.in-trip .menu-item[data-menu-target="finishBtn"] span { animation: menuBlink 1.6s ease-in-out infinite; }
+@keyframes menuBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { #menuSheet .menu-item span, .menu-state.is-live .menu-dot, .menu-state.is-paused .menu-dot, #menuSheet.in-trip .menu-item[data-menu-target="finishBtn"] span { animation: none !important; } }
+
+/* Sem destino: botão grande e pergunta de transmissão (trajeto aberto, só registra horários) */
+.skip-dest-btn { width: 100%; min-height: 54px; border-radius: 16px; border: 1px solid rgba(45, 255, 179, 0.6); background: linear-gradient(160deg, rgba(45, 255, 179, 0.22), rgba(0, 245, 255, 0.12)); color: #e8fff7; font: 900 1.05rem/1 system-ui, sans-serif; letter-spacing: 0.08em; cursor: pointer; box-shadow: 0 0 24px rgba(45, 255, 179, 0.25); animation: skipPulse 2.4s ease-in-out infinite; }
+.skip-dest-btn:active { transform: scale(0.97); }
+@keyframes skipPulse { 0%, 100% { box-shadow: 0 0 18px rgba(45, 255, 179, 0.2); } 50% { box-shadow: 0 0 30px rgba(45, 255, 179, 0.45); } }
+.skip-hint { display: none; margin: 0; font-size: 0.9rem; color: #bfe9ff; line-height: 1.45; }
+.sheet.open-trip .skip-hint { display: block; }
+.sheet.open-trip .skip-dest-btn { display: none; }
+@media (prefers-reduced-motion: reduce) { .skip-dest-btn { animation: none; } }
+
+/* Tela: círculo flutuante logo acima do ☰ (sempre visível, também durante o trajeto) */
+body .appearance-fab.fab-tela, body.trip-live .appearance-fab.fab-tela { display: inline-flex !important; bottom: calc(var(--ad-h, 0px) + max(13px, env(safe-area-inset-bottom)) + 66px) !important; }
+
+/* Ícone de expandir (tela cheia): SVG centralizado */
+.icon-expand { display: flex; align-items: center; justify-content: center; line-height: 0; }
+.icon-expand svg { display: block; }
+/* Alerta de GPS: vem de cima, vermelho e com pulso, para chamar atenção */
+.toast.toast-alert { top: calc(env(safe-area-inset-top, 0px) + 14px); bottom: auto; transform: translate(-50%, -30px); max-width: min(94vw, 560px); padding: 14px 18px; border: 2px solid #ffd0d8; background: linear-gradient(160deg, #ff3b55, #b0123f); color: #fff; font-size: 0.95rem; font-weight: 800; line-height: 1.3; text-align: center; box-shadow: 0 14px 40px rgba(255, 59, 85, 0.55); animation: alertPulse 1.6s ease-in-out infinite; }
+.toast.toast-alert.show { transform: translate(-50%, 0); }
+@keyframes alertPulse { 0%, 100% { box-shadow: 0 14px 40px rgba(255, 59, 85, 0.55); } 50% { box-shadow: 0 14px 50px rgba(255, 59, 85, 0.9); } }
+@media (prefers-reduced-motion: reduce) { .toast.toast-alert { animation: none; } }
+
+/* Teste de velocidade (campo TESTE km/h): escondido por enquanto; o código continua no lugar */
+.speed-test { display: none !important; }
+
+/* Botões redondos (Tela e ☰): ícone centralizado no círculo */
+.appearance-fab.fab-tela, .appearance-fab.fab-menu { align-items: center; justify-content: center; }
+.icon-menu { display: flex; align-items: center; justify-content: center; line-height: 0; }
+.icon-menu svg, .icon-expand svg { display: block; }

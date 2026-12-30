@@ -50,12 +50,10 @@
     </span>
   </div>
   <div class="top-status">
-    <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>
+    
     <button id="tourBtn" class="icon-btn" type="button" aria-label="Guia da tela" title="Guia da tela" style="width:30px;height:30px;font-size:0.85rem">?</button>
     <button id="brightnessToggle" class="icon-btn" type="button" aria-label="Mostrar ou esconder brilho" aria-pressed="false" title="Brilho" style="width:30px;height:30px;font-size:0.85rem">☀</button>
-    <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title="">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V16H8v1.5a1.5 1.5 0 0 1-3 0V16H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1zm2.2 0h9.6l-1.1-3.2H8.3zM7.5 13.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg>
-    </span>
+    
     <div class="compass-box">
       <svg class="compass" viewBox="0 0 80 80" aria-hidden="true">
         <circle cx="40" cy="40" r="34" class="c-ring"/>
@@ -73,7 +71,7 @@
       </svg>
       <span id="headingText" class="heading-text">—°</span>
     </div>
-    <span id="netPill" class="pill pill-off">OFFLINE</span>
+    
     <button id="installBtn" class="icon-btn hidden" type="button" title="Instalar aplicativo" aria-label="Instalar aplicativo">⤓</button>
   </div>
 </header>
@@ -126,6 +124,7 @@
         <input id="volumeRange" type="range" min="0" max="100" step="5" value="80">
       </label>
       <button id="testVoiceBtn" class="mini-btn" type="button">Testar voz e bipe</button>
+      <label class="field compact"><span>Falar a velocidade a cada (km/h) · 0 = não fala</span><input id="speakStepInput" type="number" min="0" max="100" step="1" value="5"></label>
     </div>
 
     <div class="settings-group">
@@ -171,7 +170,7 @@
       <button id="addReminderBtn" class="mini-btn" type="button">+ Adicionar lembrete</button>
     </div>
 
-    <label class="check-row"><input id="liveDefaultCheck" type="checkbox"><span>Marcar link ao vivo por padrão</span></label>
+    <label class="check-row"><input id="liveDefaultCheck" type="checkbox"><span>Marcar link ao vivo por padrão</span></label><label class="check-row"><input id="skipVideoCheck" type="checkbox"><span>Iniciar o vídeo automaticamente em trajetos sem destino</span></label>
     <div id="storageInfo" class="field-hint"></div>
     <div id="settingsError" class="form-error hidden"></div>
 
@@ -183,9 +182,10 @@
 <main class="hud" id="hud">
   <section class="speed-stage" id="speedStage" aria-label="Velocímetro">
     <div id="focusPlate" class="focus-plate" aria-hidden="true"><span class="focus-plate-txt"></span></div>
+    <button id="speakNumBtn" class="speak-num-btn" type="button" data-keep-focus aria-pressed="false">🔈 Falar velocidade</button>
     <div class="hud-status">
       <div id="cityPill" class="pill pill-city hidden">—</div>
-      <button id="syncPill" class="pill pill-sync hidden" type="button" title="Estado da sincronização">—</button>
+      
     </div>
 
     <div class="hud-bars">
@@ -470,6 +470,7 @@
       <span>Compartilhar trajeto ao vivo (link secreto com mapa e replay)</span>
     </label>
 
+    <p id="skipHint" class="skip-hint">Trajeto aberto: só registra os horários, sem destino. Pode durar o dia inteiro. Quer transmitir ao vivo?</p>
     <div id="startError" class="form-error hidden"></div>
   </div>
   <div class="sheet-actions start-footer">
@@ -483,7 +484,7 @@
         <span>INICIAR + VÍDEO</span>
       </button>
     </div>
-    <button id="skipDestBtn" class="skip-dest-btn" type="button">Seguir sem destino</button>
+    <button id="skipDestBtn" class="skip-dest-btn" type="button"><span aria-hidden="true">⏺</span> SEM DESTINO</button>
   </div>
 </section>
 
@@ -525,6 +526,43 @@
 </section>
 
 
+<section id="syncSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div>
+      <div class="sheet-kicker">ENVIO AO SERVIDOR</div>
+      <h2 id="syncTitle">Sincronização</h2>
+    </div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div id="syncState" class="sync-state"></div>
+    <p id="syncExplain" class="field-hint"></p>
+    <div id="syncDetail" class="field-hint"></div>
+    <button id="syncRetryBtn" class="btn btn-wide" type="button">TENTAR ENVIAR AGORA</button>
+  </div>
+</section>
+<section id="menuSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div><div class="sheet-kicker">MENU</div><h2 id="menuTitle">Opções</h2></div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div id="menuState" class="menu-state"><span class="menu-dot" aria-hidden="true"></span><span id="menuStateText">Nenhum trajeto em andamento</span></div>
+  <div class="sheet-body menu-grid">
+      <button class="menu-item" type="button" data-menu-target="homeBtn" data-menu-scope="idle"><span aria-hidden="true">⌂</span><b>Início</b></button>
+      <button class="menu-item" type="button" data-menu-target="dataPanelBtn" data-menu-scope="idle"><span aria-hidden="true">▤</span><b>Dados</b></button>
+      <button class="menu-item" type="button" data-menu-target="historyBtn" data-menu-scope="idle"><span aria-hidden="true">🧭</span><b>Trajetos</b></button>
+      <button class="menu-item" type="button" data-menu-target="settingsBtn" data-menu-scope="idle"><span aria-hidden="true">⚙</span><b>Ajustes</b></button>
+      <button class="menu-item" type="button" data-menu-target="aboutBtn" data-menu-scope="idle"><span aria-hidden="true">ℹ</span><b>Sobre</b></button>
+      <button class="menu-item" type="button" data-menu-target="gpsStatusBtn" data-menu-scope="idle"><span aria-hidden="true">●</span><b>GPS</b></button>
+      <button class="menu-item" type="button" data-menu-target="camBtn" data-menu-scope="idle"><span aria-hidden="true">📷</span><b>Câmera</b></button>
+      <button class="menu-item" type="button" data-menu-target="appearanceBtn" data-menu-scope="idle"><span aria-hidden="true">Aa</span><b>Fontes e velocímetros</b></button>
+      <button class="menu-item" type="button" data-menu-target="fullscreenBtn" data-menu-scope="any"><span aria-hidden="true" class="icon-expand"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></span><b>Tela</b></button>
+      <button class="menu-item" type="button" data-menu-target="pauseBtn" data-menu-scope="trip"><span aria-hidden="true">⏸</span><b>Pausar</b></button>
+      <button class="menu-item" type="button" data-menu-target="finishBtn" data-menu-scope="trip"><span aria-hidden="true">■</span><b>Encerrar trajeto</b></button>
+  </div>
+</section>
 <section id="summarySheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="summaryTitle">
   <div class="sheet-grab" aria-hidden="true"></div>
   <div class="sheet-head">
@@ -604,12 +642,10 @@
 <nav class="function-bar" aria-label="Funções do aplicativo">
   <button id="homeBtn" class="func-btn" type="button" title="Página inicial (site)" aria-label="Voltar para a página inicial"><span class="func-ico" aria-hidden="true">⌂</span><span class="func-label">Início</span></button>
   <button id="dataPanelBtn" class="func-btn" type="button" title="Mostrar/esconder dados" aria-label="Alternar painel de dados" aria-pressed="false"><span class="func-ico" aria-hidden="true">▤</span><span class="func-label">Dados</span></button>
-  <button id="camBtn" class="func-btn" type="button" title="Prévia da câmera" aria-label="Prévia da câmera"><span class="func-ico" aria-hidden="true">📷</span><span class="func-label">Câmera</span></button>
   <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
   <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
-  <button id="fullscreenBtn" class="func-btn" type="button" title="Tela cheia" aria-label="Alternar tela cheia"><span class="func-ico" aria-hidden="true">⛶</span><span class="func-label">Tela</span></button>
   <button id="aboutBtn" class="func-btn" type="button" title="Sobre o VELOFF" aria-label="Sobre o VELOFF"><span class="func-ico" aria-hidden="true">ℹ</span><span class="func-label">Sobre</span></button>
-  <button id="gpsStatusBtn" class="func-btn func-gps gps-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="func-ico gps-dot" aria-hidden="true"></span><span class="func-label">GPS</span></button>
+  
 </nav>
 <div class="speed-test" id="speedTest" title="Digite uma velocidade para simular no velocímetro (0 a 999 km/h)">
   <span class="speed-test-label">Teste</span>
@@ -617,6 +653,9 @@
   <span class="speed-test-unit">km/h</span>
   <button id="speedTestClear" class="speed-test-clear hidden" type="button" aria-label="Limpar velocidade de teste">✕</button>
 </div>
+<button id="camBtn" class="appearance-fab fab-cam" type="button" title="Prévia da câmera" aria-label="Prévia da câmera" aria-expanded="false"><span aria-hidden="true">📷</span></button>
+<button id="fullscreenBtn" class="appearance-fab fab-tela" type="button" title="Tela cheia" aria-label="Alternar tela cheia" aria-pressed="false"><span aria-hidden="true" class="icon-expand"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></span></button>
+<button id="menuFab" class="appearance-fab fab-menu" type="button" title="Menu" aria-label="Abrir menu de opções" aria-haspopup="dialog" aria-expanded="false"><span aria-hidden="true" class="icon-menu"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span></button>
 <button id="appearanceBtn" class="appearance-fab" type="button" aria-label="Abrir fontes e galerias de velocímetro" aria-haspopup="dialog" aria-expanded="false" title="Fontes e galerias de velocímetro"><span aria-hidden="true">Aa</span></button>
 
 <section id="geoSheet" class="sheet geo-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="geoTitle">
@@ -712,6 +751,13 @@
 
 <!-- Banner 728x90 (AdSense): só aparece em tela cheia e nos modais/parâmetros, nunca na tela principal (CSS). -->
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1382518195683504" crossorigin="anonymous"></script>
+<div id="statusLeads" class="status-leads" role="status" aria-label="Estado do sistema: GPS, internet, envio e transmissão">
+  <button id="gpsStatusBtn" class="func-btn func-gps gps-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="func-ico gps-dot" aria-hidden="true"></span><span class="func-label">GPS</span></button>
+  <button id="syncPill" class="sync-dot" type="button" aria-label="Estado do envio ao servidor" title="Estado do envio"><span aria-hidden="true">●</span></button>
+  <span id="netPill" class="pill pill-off">OFFLINE</span>
+  <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title=""> <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V16H8v1.5a1.5 1.5 0 0 1-3 0V16H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1zm2.2 0h9.6l-1.1-3.2H8.3zM7.5 13.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg> </span>
+  <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>
+</div>
 <div id="adBottom" class="ad-bottom" aria-label="Publicidade">
   <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-1382518195683504" data-ad-slot="2428474956" data-ad-format="auto" data-full-width-responsive="true"></ins>
 </div>

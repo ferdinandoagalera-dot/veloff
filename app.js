@@ -15,7 +15,7 @@ import {
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
-import { startTour, tourSeen, showWelcome, welcomeSeen } from './js/tour.js';
+import { startTour, endTour, tourSeen, showWelcome, welcomeSeen } from './js/tour.js';
 
 const $id = (id) => document.getElementById(id);
 const audio = new AudioAlerts();
@@ -44,6 +44,8 @@ const el = {
   speedStage: $id('speedStage'),
   speedTap: $id('speedTap'),
   speedValue: $id('speedValue'),
+  speakNumBtn: $id('speakNumBtn'),
+  speakStepInput: $id('speakStepInput'),
   focusPlate: $id('focusPlate'),
   speedStage: $id('speedStage'),
   speedMs: $id('speedMs'),
@@ -197,6 +199,7 @@ const el = {
   reminderEditor: $id('reminderEditor'),
   addReminderBtn: $id('addReminderBtn'),
   liveDefaultCheck: $id('liveDefaultCheck'),
+  skipVideoCheck: $id('skipVideoCheck'),
   storageInfo: $id('storageInfo'),
   settingsError: $id('settingsError'),
   saveSettingsBtn: $id('saveSettingsBtn'),
@@ -266,12 +269,15 @@ const DEFAULT_SETTINGS = {
   sound: true,
   voice: true,
   volume: 0.8,
+  speakStepKmh: 5,
+  speakNumber: false,
   overspeedLimit: 120,
   overspeedAlert: true,
   alwaysRed: false,
   checklist: DEFAULT_CHECKLIST,
   reminders: DEFAULT_REMINDERS,
   liveDefault: true,
+  skipVideoAuto: false,
   dailyGoalKm: 100,
   dataPanelOpen: false,
   brightnessShown: false,
@@ -327,12 +333,15 @@ function normalizeSettings(raw) {
     sound: src.sound !== false,
     voice: src.voice !== false,
     volume: num(Number(src.volume), 0.8, 0, 1),
+    speakStepKmh: num(Number(src.speakStepKmh), 5, 0, 100),
+    speakNumber: src.speakNumber === true,
     overspeedLimit: num(Number(src.overspeedLimit), 120, 0, 400),
     overspeedAlert: src.overspeedAlert !== false,
     alwaysRed: src.alwaysRed === true,
     checklist,
     reminders,
     liveDefault: src.liveDefault !== false,
+    skipVideoAuto: src.skipVideoAuto === true,
     dailyGoalKm: num(Number(src.dailyGoalKm), 100, 0, 1000),
     dataPanelOpen: src.dataPanelOpen === true,
     brightnessShown: src.brightnessShown === true,
@@ -423,9 +432,10 @@ let checklistTimers = [];
 
 const toRad = (d) => (d * Math.PI) / 180;
 
-function showToast(msg, ms = 2600) {
+function showToast(msg, ms = 2600, tone = '') {
   if (!msg) return;
   el.toast.textContent = msg;
+  el.toast.classList.toggle('toast-alert', tone === 'alert');
   el.toast.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
@@ -1408,9 +1418,8 @@ function renderGoalRail() {
 /* ---------- Câmera e transmissão ---------- */
 
 function stopCamera() {
-  if (state.whip.phase !== 'idle' && state.whip.source === 'camera') {
-    stopWhipBroadcast('câmera desligada');
-  }
+  // Transmitindo, a câmera é da transmissão: só o PARAR TRANSMISSÃO ou o fim do trajeto encerram.
+  if (isTransmitting()) return;
   if (state.camStream) {
     for (const track of state.camStream.getTracks()) track.stop();
   }
@@ -1729,7 +1738,8 @@ async function startWhipBroadcast() {
       }
     } else {
       trackEndHandler = () => {
-        if (state.whip.pc === pc) stopWhipBroadcast('câmera encerrada');
+        // A câmera parou (ex.: o aparelho trocou de app): tenta reabrir a mesma câmera; a transmissão segue.
+        if (state.whip.pc === pc) swapBroadcastTrack(state.camFacing);
       };
       whip.trackEndHandler = trackEndHandler;
       stream.getVideoTracks()[0]?.addEventListener('ended', trackEndHandler, { once: true });
@@ -1853,10 +1863,14 @@ function stopCamFlipTimer() {
 }
 
 async function flipBroadcastCamera() {
+  return swapBroadcastTrack(state.camFacing === 'environment' ? 'user' : 'environment');
+}
+
+// Troca a faixa de vídeo da câmera na transmissão (mesma conexão). Usada pelo timer, pelo botão e ao cair a câmera.
+async function swapBroadcastTrack(next) {
   const whip = state.whip;
-  if (whip.phase !== 'live' || !whip.pc || !state.camStream) return;
+  if (whip.phase !== 'live' || !whip.pc || !state.camStream || whip.paused) return;
   if (whip.source !== 'camera' && whip.source !== 'hud') return;
-  const next = state.camFacing === 'environment' ? 'user' : 'environment';
   let fresh = null;
   try {
     fresh = await navigator.mediaDevices.getUserMedia({
@@ -1887,6 +1901,7 @@ async function flipBroadcastCamera() {
     // A transmissão envia a própria faixa da câmera: troca a faixa no envio, sem reconectar.
     const sender = whip.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
     try { await sender?.replaceTrack(newTrack); } catch { /* conexão em troca de estado */ }
+    if (whip.paused) newTrack.enabled = false;
     if (whip.trackEndHandler) newTrack.addEventListener('ended', whip.trackEndHandler, { once: true });
   }
   if (el.camStatus) el.camStatus.textContent = `Câmera ligada (${next === 'user' ? 'frente' : 'traseira'})`;
@@ -1914,6 +1929,7 @@ async function stopWhipBroadcast(reason = '', keepStatus = false) {
   whip.trackEndHandler = null;
   whip.composer = null;
   whip.source = null;
+  whip.paused = false;
   whip.phase = 'idle';
 
   if (resourceUrl) {
@@ -1963,7 +1979,14 @@ function openSheet(id) {
   syncAppearanceButton();
 }
 
-function closeSheets() {
+function closeSheets(opts = {}) {
+  // Menu: fecha com efeito (X, toque fora). Ao escolher uma opção, fecha na hora para não atrapalhar a próxima folha.
+  const menu = document.getElementById('menuSheet');
+  if (menu && !menu.classList.contains('hidden') && !menu.classList.contains('closing') && !opts.skipAnim) {
+    menu.classList.add('closing');
+    setTimeout(() => { menu.classList.remove('closing'); closeSheets({ skipAnim: true }); }, 220);
+    return;
+  }
   stopDestVoice();
   closeDestVoiceModal({ restoreFocus: false });
   activeSheetId = null;
@@ -2403,6 +2426,12 @@ function updateStartActions() {
   if (!el.startSheet) return;
   const hasDest = Boolean(state.selectedDestination || el.destInput.value.trim() || startSkipDest);
   el.startSheet.classList.toggle('awaiting-dest', !hasDest);
+  // Sem destino: trajeto aberto, então os botões dizem o que fazem de fato (registrar, com ou sem transmitir).
+  el.startSheet.classList.toggle('open-trip', startSkipDest);
+  const mainLabel = el.startTripBtn?.querySelector('span:last-child');
+  const videoLabel = el.startVideoBtn?.querySelector('span:last-child');
+  if (mainLabel) mainLabel.textContent = startSkipDest ? 'SÓ REGISTRAR' : 'INICIAR';
+  if (videoLabel) videoLabel.textContent = startSkipDest ? 'REGISTRAR + TRANSMITIR' : 'INICIAR + VÍDEO';
 }
 
 function openStartSheet({ voice = false } = {}) {
@@ -2875,29 +2904,52 @@ function renderTripHUD() {
   el.tripCityMini.textContent = city;
 }
 
+// Estado do envio: verde = tudo enviado ou enviando normal; vermelho = precisa de atenção.
+let lastSyncStatus = null;
+
+function syncState(status) {
+  const pending = (status.pending || 0) + (status.pendingDeletes || 0);
+  if (status.blocked > 0) {
+    return { color: 'red', title: 'Erro no envio', explain: `${status.blocked} registro(s) não foram aceitos pelo servidor.`, action: 'Toque em TENTAR ENVIAR AGORA. Se continuar, avise o suporte com o motivo abaixo.' };
+  }
+  if (!state.netOnline) {
+    return { color: 'red', title: 'Sem internet', explain: `${pending} registro(s) guardados no aparelho.`, action: 'Nada a fazer. Assim que a internet voltar, o envio acontece sozinho.' };
+  }
+  if (status.error) {
+    return { color: 'red', title: 'Nova tentativa', explain: 'O último envio falhou e o app vai tentar de novo.', action: 'Aguarde ou toque em TENTAR ENVIAR AGORA.' };
+  }
+  // "Enviando" só quando um envio está rodando agora. Se há registros parados, avisa em vez de fingir envio.
+  if (pending > 0 && state.syncPromise) {
+    return { color: 'green', title: 'Enviando', explain: `${pending} registro(s) sendo enviados agora.`, action: 'Nada a fazer.' };
+  }
+  if (pending > 0) {
+    return { color: 'red', title: 'Aguardando envio', explain: `${pending} registro(s) parado(s) no aparelho, sem envio em andamento.`, action: 'Toque em TENTAR ENVIAR AGORA. Se continuar parado, pode ser um trajeto aberto neste aparelho: encerre-o pelo menu (Encerrar trajeto).' };
+  }
+  return { color: 'green', title: 'Tudo enviado', explain: 'Todos os trajetos estão no servidor.', action: 'Nada a fazer.' };
+}
+
 function renderHistorySyncPill(status) {
   if (!status) return;
-  const hasIssue = status.blocked > 0 || !!status.error;
-  if (status.pending === 0 && status.pendingDeletes === 0) {
-    el.syncPill.classList.add('hidden');
-    el.syncPill.classList.remove('ok');
-    el.syncPill.removeAttribute('title');
-    return;
-  }
-  el.syncPill.classList.remove('hidden');
-  if (status.blocked > 0) {
-    el.syncPill.textContent = `ERRO SYNC · ${status.blocked}`;
-    el.syncPill.title = status.error || 'Ainda não enviei; vou tentar de novo sozinho';
-  } else if (!state.netOnline) {
-    el.syncPill.textContent = `OFFLINE · ${status.pending} na fila`;
-    el.syncPill.title = 'Dados salvos em TXT no aparelho; serão enviados ao conectar';
-  } else if (hasIssue) {
-    el.syncPill.textContent = `NOVA TENTATIVA · ${status.pending}`;
-    el.syncPill.title = status.error || 'Aguardando nova tentativa';
-  } else {
-    el.syncPill.textContent = `ENVIANDO · ${status.pending}`;
-    el.syncPill.title = 'Sincronizando com o servidor';
-  }
+  lastSyncStatus = status;
+  const s = syncState(status);
+  el.syncPill.classList.toggle('is-red', s.color === 'red');
+  el.syncPill.classList.toggle('is-green', s.color === 'green');
+  el.syncPill.setAttribute('aria-label', `Envio ao servidor: ${s.title}. Toque para detalhes`);
+  if (activeSheetId === 'syncSheet') paintSyncSheet();
+}
+
+function paintSyncSheet() {
+  const status = lastSyncStatus;
+  if (!status) return;
+  const s = syncState(status);
+  $id('syncState').innerHTML = `<span class="sync-dot-big ${s.color === 'red' ? 'is-red' : 'is-green'}" aria-hidden="true">●</span> <b>${escapeHtml(s.title)}</b>`;
+  $id('syncExplain').textContent = s.explain;
+  $id('syncDetail').textContent = `${s.action}${status.error ? ` Motivo: ${status.error}` : ''}`;
+}
+
+function openSyncSheet() {
+  paintSyncSheet();
+  openSheet('syncSheet');
 }
 
 async function updateSyncStatus() {
@@ -3342,6 +3394,7 @@ function onPosition(pos) {
   if (state.speed.smoothed < 0.6) state.speed.smoothed = 0;
   const kmh = state.speed.smoothed;
   maybeAutoRecord(kmh);
+  maybeSpeakSpeed(kmh);
 
   state.geoBlocked = false;
   state.speed.currentAlt = fix.alt;
@@ -3363,6 +3416,7 @@ function onPosition(pos) {
   setGpsPower(true);
 
   const trip = state.activeTrip;
+  trackStillness(trip, kmh, fix, t);
   if (trip && trip.status === 'active' && prev && dt > 0.2 && dt < 30) {
     const accepted = acc <= ACCEPT_ACCURACY;
     const d = haversine(prev, fix);
@@ -3371,7 +3425,11 @@ function onPosition(pos) {
       const minStep = Math.max(0.8, acc * 0.12);
       if (stepSpeed < 90 && stepSpeed > 0.3 && d > minStep) trip.distanceM += d;
     }
-    if (trip.distanceM >= randomNextAtM) rotateRandomScenario();
+    if (trip.distanceM >= randomNextAtM) {
+      rotateRandomScenario();
+      // A cada 5 km o app entra em tela cheia sozinho, se ainda não estiver nela.
+      if (!state.focusMode) enterFocusMode();
+    }
     if (kmh >= MOVING_SPEED) trip.movingMs += Math.min(dt, 5) * 1000;
     if (accepted) {
       const margin = acc <= 25 ? 0.2 : acc <= 45 ? 2 : 5;
@@ -3414,7 +3472,7 @@ function onGeoError(err) {
   if (err && err.code === 1) {
     state.geoBlocked = true;
     setGps('err', 'Localização bloqueada');
-    showToast('Toque no ícone GPS no rodapé para ver como liberar', 4600);
+    showToast('GPS desligado ou bloqueado. Toque no ícone GPS no rodapé para ver como liberar', 6000, 'alert');
     if (state.activeTrip?.status === 'active') pauseTrip('GPS bloqueado — trajeto pausado');
   } else if (err && err.code === 3) {
     setGps('warn', 'GPS sem resposta');
@@ -3532,6 +3590,8 @@ function refreshFocusPlate() {
 function enterFocusMode() {
   if (state.focusMode) return;
   state.focusMode = true;
+  // O guia da primeira visita reage ao redimensionamento da tela cheia e fecharia sozinho; encerra antes.
+  endTour();
   document.body.classList.add('focus-mode');
   refreshFocusPlate();
   syncScenarioBg();
@@ -3693,6 +3753,8 @@ async function startTrip({ withVideo = false } = {}) {
 
 function updateModeUI() {
   renderTripHUD();
+  // Trajeto rodando (não pausado): a barra e os botões de opções ficam bloqueados; só a tela cheia segue disponível.
+  document.body.classList.toggle('trip-live', state.activeTrip?.status === 'active');
   updateCamAvailability();
   if (state.activeTrip) {
     el.speedTap.setAttribute('aria-label', `Velocidade atual. Trajeto ${state.activeTrip.name} em andamento. Toque para abrir controles.`);
@@ -3701,10 +3763,11 @@ function updateModeUI() {
   }
 }
 
-async function pauseTrip(reasonText) {
+// at: instante em que o trajeto de fato parou (parada automática) — o tempo parado não entra no tempo ativo.
+async function pauseTrip(reasonText, at = 0) {
   const trip = state.activeTrip;
   if (!trip || trip.status !== 'active') return;
-  const elapsed = tripElapsed(trip);
+  const elapsed = Math.max(0, tripElapsed(trip) - (at ? Date.now() - at : 0));
   trip.activeMs = elapsed;
   trip.elapsedMs = elapsed;
   trip.resumeAt = 0;
@@ -3717,6 +3780,7 @@ async function pauseTrip(reasonText) {
   if (navigator.onLine) pushLive(trip, true);
   updateModeUI();
   if (activeSheetId === 'tripSheet') renderTripSheet();
+  setTransmissionPaused(true);
   showToast(reasonText || 'Trajeto pausado');
   vibrate(20);
   requestSync(false);
@@ -3728,12 +3792,17 @@ async function resumeTrip() {
   trip.status = 'active';
   trip.elapsedMs = trip.activeMs || 0;
   trip.resumeAt = Date.now();
+  // Retomada (manual ou automática) encerra a parada em aberto; a contagem de parado recomeça do zero.
+  closeStop(trip, Date.now());
+  trip.autoPause = false;
+  stillSince = 0;
   state.speed.lastFix = null;
   recordEvent(trip, 'trip_resumed', { elapsedMs: trip.activeMs || 0 });
   acquireWakeLock();
   await writeTrip(trip);
   updateModeUI();
   if (activeSheetId === 'tripSheet') renderTripSheet();
+  setTransmissionPaused(false);
   showToast('Trajeto retomado');
   vibrate(20);
   if (navigator.onLine) {
@@ -3753,6 +3822,7 @@ function renderSummary() {
   el.summaryStats.innerHTML = `
     <div class="summary-stat"><small>DISTÂNCIA</small><b>${fmtDistance(trip.distanceM || 0)}</b></div>
     <div class="summary-stat"><small>DURAÇÃO</small><b>${fmtDuration(trip.elapsedMs || 0)}</b></div>
+    <div class="summary-stat"><small>TEMPO PARADO</small><b>${fmtDuration(stopsSummary(trip).stoppedMs)} · ${stopsSummary(trip).count} parada(s)</b></div>
     <div class="summary-stat"><small>VELOCIDADE MÉDIA</small><b>${fmt1(avg)} km/h</b></div>
     <div class="summary-stat"><small>VELOCIDADE MÁXIMA</small><b>${fmt1(trip.maxSpeedKmh || 0)} km/h</b></div>
     <div class="summary-stat"><small>PONTOS GPS</small><b>${fmtInt(points.length)}</b></div>
@@ -3773,6 +3843,10 @@ async function finishTrip() {
   trip.resumeAt = 0;
   trip.endedAt = now;
   trip.status = 'finished';
+  closeStop(trip, now);
+  stillSince = 0;
+  // Finalizar o trajeto encerra a transmissão (a única forma além do PARAR TRANSMISSÃO).
+  await stopWhipBroadcast('trajeto finalizado');
   recordEvent(trip, 'trip_finished', {
     distanceM: Math.round(trip.distanceM || 0), elapsedMs: elapsed,
   });
@@ -3804,6 +3878,157 @@ async function finishTrip() {
   computeKmTodayBase().catch(() => {});
   renderSummary();
   requestSync(false);
+}
+
+/* ---------- Menu: mostra só o que vale para o estado do trajeto ---------- */
+
+// Sem trajeto: opções do app. Com trajeto em andamento ou pausado: só Tela, Pausar/Retomar e Encerrar.
+function updateMenu() {
+  const trip = state.activeTrip;
+  const inTrip = !!trip && trip.status !== 'finished';
+  const paused = inTrip && trip.status === 'paused';
+  document.querySelectorAll('#menuSheet [data-menu-scope]').forEach((item) => {
+    const scope = item.dataset.menuScope;
+    item.hidden = !(scope === 'any' || (scope === 'idle' && !inTrip) || (scope === 'trip' && inTrip));
+    if (item.dataset.menuTarget === 'pauseBtn') item.querySelector('b').textContent = paused ? 'Retomar' : 'Pausar';
+  });
+  const text = $id('menuStateText');
+  if (text) text.textContent = inTrip ? (paused ? 'Trajeto pausado' : 'Trajeto em andamento') : 'Nenhum trajeto em andamento';
+  $id('menuState')?.classList.toggle('is-live', inTrip && !paused);
+  $id('menuState')?.classList.toggle('is-paused', paused);
+  $id('menuSheet')?.classList.toggle('in-trip', inTrip);
+}
+
+/* ---------- Transmissão acompanha o trajeto ---------- */
+
+function isTransmitting() {
+  return state.whip.phase !== 'idle' && state.whip.phase !== 'error';
+}
+
+// Trajeto pausado = envio pausado (a conexão continua). Retomado = envio volta.
+function setTransmissionPaused(paused) {
+  const whip = state.whip;
+  if (!whip.pc || (whip.phase !== 'live' && whip.phase !== 'connecting')) return;
+  whip.paused = paused;
+  for (const sender of whip.pc.getSenders()) {
+    if (sender.track) sender.track.enabled = !paused;
+  }
+  setWhipStatus(paused ? 'Transmissão pausada (trajeto pausado)' : 'AO VIVO no OpenVibe.Live');
+}
+
+/* ---------- Paradas: parado mais de 10 s vira registro no trajeto ---------- */
+
+const STOP_AFTER_MS = 10000;
+const STOP_END_KMH = 3;
+let stillSince = 0;
+let stillFix = null;
+
+function trackStillness(trip, kmh, fix, t) {
+  if (!trip || trip.status === 'finished') return;
+  if (kmh < 1) {
+    if (!stillSince) { stillSince = t; stillFix = fix; }
+    const hasOpen = (trip.stops || []).some((s) => !s.endedAt);
+    if (!hasOpen && t - stillSince >= STOP_AFTER_MS) openStop(trip, stillSince, stillFix);
+    return;
+  }
+  if (kmh < STOP_END_KMH) return;
+  stillSince = 0;
+  stillFix = null;
+  if (closeStop(trip, t) && trip.autoPause && trip.status === 'paused') {
+    trip.autoPause = false;
+    resumeTrip();
+  }
+}
+
+function openStop(trip, since, fix) {
+  trip.stops = trip.stops || [];
+  const stop = { startedAt: since, endedAt: null, durationMs: 0, lat: fix?.lat ?? null, lon: fix?.lon ?? null, autoPause: false };
+  trip.stops.push(stop);
+  if (trip.status === 'active') {
+    stop.autoPause = true;
+    trip.autoPause = true;
+    pauseTrip('Parado há 10 s: trajeto pausado (parada registrada)', since).catch(() => {});
+  }
+}
+
+function closeStop(trip, now) {
+  const open = (trip.stops || []).find((s) => !s.endedAt);
+  if (!open) return false;
+  open.endedAt = now;
+  open.durationMs = Math.max(0, now - open.startedAt);
+  return true;
+}
+
+function stopsSummary(trip) {
+  const stops = trip.stops || [];
+  const now = Date.now();
+  const stoppedMs = stops.reduce((sum, s) => sum + (s.endedAt ? s.durationMs : Math.max(0, now - s.startedAt)), 0);
+  return { count: stops.length, stoppedMs, movingMs: trip.movingMs || 0 };
+}
+
+function stopsSectionHtml(trip) {
+  const stops = trip.stops || [];
+  if (!stops.length) {
+    return '<div class="detail-section"><div class="detail-section-title">PARADAS</div><div class="field-hint">Nenhuma parada de mais de 10 s.</div></div>';
+  }
+  const s = stopsSummary(trip);
+  const rows = stops.map((st, i) => {
+    const where = st.lat != null
+      ? ` · <a href="https://www.google.com/maps?q=${st.lat},${st.lon}" target="_blank" rel="noopener">${st.lat.toFixed(5)}, ${st.lon.toFixed(5)}</a>`
+      : '';
+    const open = st.endedAt ? '' : ' (em andamento)';
+    return `<div class="timeline-item"><time>${escapeHtml(fmtShortClock(st.startedAt))}</time><span>Parada ${i + 1} · ${escapeHtml(fmtDuration(st.durationMs || (Date.now() - st.startedAt)))}${open}${where}</span></div>`;
+  }).join('');
+  return `<div class="detail-section">
+      <div class="detail-section-title">PARADAS E TEMPO</div>
+      <div class="detail-progress-row"><span>Em movimento</span><b>${escapeHtml(fmtDuration(s.movingMs))}</b></div>
+      <div class="detail-progress-row"><span>Parado</span><b>${escapeHtml(fmtDuration(s.stoppedMs))} · ${s.count} parada(s)</b></div>
+      <div class="timeline">${rows}</div>
+    </div>`;
+}
+
+/* ---------- Falar a velocidade a cada X km/h ---------- */
+
+let speakBand = null;
+let speakLastAt = 0;
+
+// Fala quando a velocidade cruza um múltiplo do intervalo (subindo ou descendo), com pausa mínima de 4 s.
+function maybeSpeakSpeed(kmh) {
+  const step = Number(state.settings.speakStepKmh) || 0;
+  if (!state.settings.speakNumber || step <= 0 || state.testSpeed != null) return;
+  const band = Math.floor(kmh / step);
+  if (speakBand == null) { speakBand = band; return; }
+  if (band === speakBand) return;
+  const now = Date.now();
+  if (now - speakLastAt < 4000) return;
+  const value = band > speakBand ? band * step : (band + 1) * step;
+  speakBand = band;
+  speakLastAt = now;
+  const volume = state.settings.volume;
+  if (!state.settings.voice || volume <= 0) return;
+  const text = `${value} quilômetros por hora`;
+  muteMicFor(text.length * 90 + 600);
+  audio.speak(text, { volume, interrupt: true });
+}
+
+function setupSpeakNumber() {
+  const btn = el.speakNumBtn;
+  if (!btn) return;
+  const paint = () => {
+    const on = state.settings.speakNumber;
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.textContent = on ? '🔊 Falando a velocidade' : '🔈 Falar velocidade';
+  };
+  btn.addEventListener('click', () => {
+    state.settings.speakNumber = !state.settings.speakNumber;
+    speakBand = null;
+    if (state.settings.speakNumber && !(Number(state.settings.speakStepKmh) > 0)) {
+      showToast('Defina o intervalo em Ajustes. Com zero, não fala.', 3600);
+    }
+    saveSettingsLocal(state.settings);
+    paint();
+  });
+  paint();
 }
 
 /* ---------- Ajustes ---------- */
@@ -3876,11 +4101,13 @@ function openSettingsSheet() {
   el.soundCheck.checked = s.sound;
   el.voiceCheck.checked = s.voice;
   el.volumeRange.value = String(Math.round(s.volume * 100));
+  el.speakStepInput.value = String(s.speakStepKmh);
   el.volumeValue.textContent = `${Math.round(s.volume * 100)}%`;
   el.overspeedInput.value = String(s.overspeedLimit);
   el.overspeedAlertCheck.checked = s.overspeedAlert;
   el.alwaysRedCheck.checked = s.alwaysRed;
   el.liveDefaultCheck.checked = s.liveDefault;
+  el.skipVideoCheck.checked = s.skipVideoAuto;
   el.settingsError.classList.add('hidden');
   renderChecklistEditor(s.checklist);
   renderReminderEditor(s.reminders);
@@ -3928,6 +4155,7 @@ async function saveSettings() {
     },
     sound: el.soundCheck.checked,
     voice: el.voiceCheck.checked,
+    speakStepKmh: clamp(Number(el.speakStepInput.value) || 0, 0, 100),
     volume,
     overspeedLimit: limit,
     overspeedAlert: el.overspeedAlertCheck.checked,
@@ -3935,6 +4163,7 @@ async function saveSettings() {
     checklist,
     reminders,
     liveDefault: el.liveDefaultCheck.checked,
+    skipVideoAuto: el.skipVideoCheck.checked,
   };
   state.settings = normalizeSettings(next);
   if (!saveSettingsLocal(state.settings)) {
@@ -4512,6 +4741,7 @@ function renderHistoryDetail(data) {
       ${shareBlock}
     </div>
     ${remLines.length ? `<div class="detail-section"><div class="detail-section-title">CHECKLIST E LEMBRETES</div>${remLines.map((l) => `<div class="field-hint">${escapeHtml(l)}</div>`).join('')}</div>` : ''}
+    ${stopsSectionHtml(trip)}
     <div class="detail-section">
       <div class="detail-section-title">LINHA DO TEMPO</div>
       <div class="timeline">${timeline}</div>
@@ -4773,18 +5003,22 @@ function bindEvents() {
     else closeCamWindow();
   });
   el.camToggleBtn.addEventListener('click', () => {
+    if (isTransmitting()) {
+      showToast('A câmera está na transmissão. Para parar, use PARAR TRANSMISSÃO.', 3600);
+      return;
+    }
     if (state.camStream) stopCamera();
     else startCamera();
   });
   el.camFlipBtn.addEventListener('click', () => {
     // Transmitindo: troca sem reabrir a câmera (isso derrubaria a transmissão).
-    if (state.whip.phase === 'live') { flipBroadcastCamera(); return; }
+    if (isTransmitting()) { if (state.whip.phase === 'live') flipBroadcastCamera(); return; }
     state.camFacing = state.camFacing === 'environment' ? 'user' : 'environment';
     if (state.camStream) startCamera();
   });
   el.camCloseBtn.addEventListener('click', closeCamWindow);
   // Faixa vermelha e logo: tocar na faixa para a transmissão; duplo toque na logo inicia a emergência.
-  el.liveBanner?.addEventListener('click', () => stopWhipBroadcast('usuário'));
+  // A faixa vermelha não para mais a transmissão (antes um toque sem querer encerrava o envio).
   let brandTapAt = 0;
   el.brandMark?.addEventListener('click', () => {
     const now = Date.now();
@@ -4812,8 +5046,8 @@ function bindEvents() {
   });
   el.camLiveBtn.addEventListener('click', async () => {
     audio.unlock();
-    if (state.whip.phase !== 'idle' && state.whip.phase !== 'error') {
-      stopWhipBroadcast('transmissão encerrada');
+    if (isTransmitting()) {
+      showToast('Transmitindo. Para parar, use PARAR TRANSMISSÃO ou finalize o trajeto.', 3600);
       return;
     }
     // Endereço vem do servidor (chave cadastrada para a placa). Só abre o campo manual se falhar.
@@ -4873,6 +5107,7 @@ function bindEvents() {
   });
   document.addEventListener('click', (e) => {
     if (!state.focusMode) return;
+    if (e.target.closest?.('[data-keep-focus]')) return;
     e.preventDefault();
     e.stopPropagation();
     exitFocusMode();
@@ -4898,6 +5133,8 @@ function bindEvents() {
   });
   el.skipDestBtn?.addEventListener('click', () => {
     startSkipDest = true;
+    // Ajuste ligado: sem destino já inicia com vídeo, sem a pergunta. Desligado: mostra a escolha de transmitir.
+    if (state.settings.skipVideoAuto) { startTrip({ withVideo: true }); return; }
     updateStartActions();
   });
   el.destVoiceBtn?.addEventListener('click', () => {
@@ -5037,7 +5274,17 @@ function bindEvents() {
     const card = e.target.closest('[data-trip-id]');
     if (card) openHistoryDetail(card.dataset.tripId);
   });
-  el.syncPill.addEventListener('click', () => requestSync(true));
+  el.syncPill.addEventListener('click', openSyncSheet);
+
+  // Menu redondo acima do Aa: abre a folha com todas as opções; cada item aciona o botão original.
+  $id('menuFab')?.addEventListener('click', () => { updateMenu(); openSheet('menuSheet'); });
+  $id('menuSheet')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-menu-target]');
+    if (!item) return;
+    closeSheets({ skipAnim: true });
+    $id(item.dataset.menuTarget)?.click();
+  });
+  $id('syncRetryBtn')?.addEventListener('click', () => requestSync(true));
 
   el.installBtn.addEventListener('click', async () => {
     if (!deferredPrompt) return;
@@ -5206,6 +5453,7 @@ async function init() {
   renderGaugeGallery();
   loadScenarios();
   setupAdBanner();
+  setupSpeakNumber();
   refreshFocusPlate();
   applyGaugeStyle(state.settings.gaugeStyle);
   bindVisibilityRail();

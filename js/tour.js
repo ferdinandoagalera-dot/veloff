@@ -74,6 +74,14 @@ function visibleTarget(sel) {
   return node;
 }
 
+// Guia em andamento (se houver): quem chama pode encerrá-lo, p. ex. ao entrar em tela cheia.
+let activeTourClose = null;
+
+export function endTour() {
+  activeTourClose?.(true);
+  activeTourClose = null;
+}
+
 export function startTour(steps = TOUR_STEPS) {
   const list = steps.filter((s) => visibleTarget(s.sel));
   if (!list.length) return;
@@ -98,6 +106,7 @@ export function startTour(steps = TOUR_STEPS) {
     </div>`;
   document.body.appendChild(root);
 
+  activeTourClose = close;
   const shade = root.querySelector('.tour-shade');
   const ring = root.querySelector('.tour-ring');
   const card = root.querySelector('.tour-card');
@@ -105,6 +114,7 @@ export function startTour(steps = TOUR_STEPS) {
 
   function close(markAsSeen = true) {
     if (markAsSeen) markSeen();
+    if (activeTourClose === close) activeTourClose = null;
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('resize', place);
     root.remove();
