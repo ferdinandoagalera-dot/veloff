@@ -2298,23 +2298,6 @@ function startVoiceTrip() {
   speakThenListen('Para onde você vai?');
 }
 
-// Ao abrir o app: sem trajeto em andamento, já pergunta o destino (se houver voz e internet).
-function scheduleVoiceStart(tries = 0) {
-  // Espera boas-vindas e guia terminarem; na primeira vez, dá até ~10 s para o guia aparecer.
-  const busy = document.getElementById('welcomeRoot') || document.getElementById('tourRoot');
-  if (busy || (!tourSeen() && tries < 10)) {
-    if (tries < 120) setTimeout(() => scheduleVoiceStart(tries + 1), 1000);
-    return;
-  }
-  if (state.activeTrip || activeSheetId) return;
-  const problem = voiceTripProblem();
-  if (problem) {
-    showToast(problem, 4200);
-    return;
-  }
-  startVoiceTrip();
-}
-
 function renderDestResults(results) {
   el.destResults.innerHTML = '';
   if (!results.length) {
@@ -4847,7 +4830,6 @@ async function init() {
 
   startWatch();
   state.initialized = true;
-  if (!restored) setTimeout(() => scheduleVoiceStart(0), 1200);
   setInterval(() => { tick().catch(() => {}); }, 500);
 
   if (navigator.onLine) {
