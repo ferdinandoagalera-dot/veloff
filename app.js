@@ -5282,7 +5282,9 @@ function bindEvents() {
     const item = e.target.closest('[data-menu-target]');
     if (!item) return;
     closeSheets({ skipAnim: true });
-    $id(item.dataset.menuTarget)?.click();
+    // Adiado: o clique original ainda está subindo; sem isso o "fechar ao tocar fora" fecha o painel recém-aberto.
+    const target = $id(item.dataset.menuTarget);
+    setTimeout(() => target?.click(), 0);
   });
   $id('syncRetryBtn')?.addEventListener('click', () => requestSync(true));
 
