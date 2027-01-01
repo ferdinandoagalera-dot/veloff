@@ -305,3 +305,31 @@ test('servidor não cria admin com senha padrão quando ADMIN_PASSWORD não est�
   const login = await api(base, 'POST', '/api/admin/login', { body: { username: 'galera', password: '123456' } });
   assert.equal(login.status, 401);
 });
+
+test('persistência de etapas, paradas e lacunas no trajeto', async (t) => {
+  const { base } = await setup(t);
+  const { token } = await register(base);
+  const tripId = 'trip-stages-0001';
+  const segments = {
+    stageState: 'moving',
+    pausedMs: 12345,
+    gapMs: 60000,
+    stages: [{ id: 'trip-stages-0001-s1', index: 1, startedAt: 1000, endedAt: null, durationMs: 0, stopIds: ['trip-stages-0001-p1'] }],
+    stops: [{ id: 'trip-stages-0001-p1', index: 1, startedAt: 2000, endedAt: 22000, durationMs: 20000, kind: 'micro', resolution: 'moved' }],
+    gaps: [{ startedAt: 30000, endedAt: 90000, durationMs: 60000, reason: 'background', displacementM: 500 }],
+  };
+  const created = await api(base, 'POST', '/api/trips', {
+    token,
+    body: sampleTrip(tripId, segments),
+  });
+  assert.equal(created.status, 201);
+  const detail = await api(base, 'GET', `/api/trips/${tripId}`, { token });
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.stageState, 'moving');
+  assert.equal(detail.body.pausedMs, 12345);
+  assert.equal(detail.body.gapMs, 60000);
+  assert.equal(detail.body.stages.length, 1);
+  assert.equal(detail.body.stages[0].id, 'trip-stages-0001-s1');
+  assert.equal(detail.body.stops[0].resolution, 'moved');
+  assert.equal(detail.body.gaps[0].reason, 'background');
+});

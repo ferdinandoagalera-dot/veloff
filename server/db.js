@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS trips (
   elapsed_ms INTEGER NOT NULL DEFAULT 0,
   max_speed_kmh REAL NOT NULL DEFAULT 0,
   settings_json TEXT,
+  segments_json TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -132,6 +133,7 @@ function parseJson(value, fallback) {
 
 function tripFromRow(row) {
   if (!row) return null;
+  const seg = parseJson(row.segments_json, null) || {};
   return {
     id: row.id,
     name: row.name,
@@ -149,6 +151,12 @@ function tripFromRow(row) {
     elapsedMs: row.elapsed_ms,
     maxSpeedKmh: row.max_speed_kmh,
     settings: parseJson(row.settings_json, null),
+    stageState: seg.stageState ?? null,
+    stages: Array.isArray(seg.stages) ? seg.stages : [],
+    stops: Array.isArray(seg.stops) ? seg.stops : [],
+    gaps: Array.isArray(seg.gaps) ? seg.gaps : [],
+    pausedMs: Number.isFinite(seg.pausedMs) ? seg.pausedMs : 0,
+    gapMs: Number.isFinite(seg.gapMs) ? seg.gapMs : 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -207,6 +215,7 @@ export function openDb(dbPath) {
     'ALTER TABLE vehicles ADD COLUMN openvibe_channel TEXT',
     'ALTER TABLE vehicles ADD COLUMN openvibe_channel_at INTEGER',
     "ALTER TABLE vehicles ADD COLUMN record_mode TEXT NOT NULL DEFAULT 'destino'",
+    'ALTER TABLE trips ADD COLUMN segments_json TEXT',
   ]) {
     try { db.exec(sql); } catch { /* coluna já existe */ }
   }
@@ -270,8 +279,8 @@ export function openDb(dbPath) {
         destination_name, destination_lat, destination_lon,
         planned_distance_m, planned_duration_s, route_json,
         distance_m, moving_ms, elapsed_ms, max_speed_kmh, settings_json,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        segments_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     updateTrip: db.prepare(`
       UPDATE trips SET
@@ -279,7 +288,7 @@ export function openDb(dbPath) {
         destination_name = ?, destination_lat = ?, destination_lon = ?,
         planned_distance_m = ?, planned_duration_s = ?, route_json = ?,
         distance_m = ?, moving_ms = ?, elapsed_ms = ?, max_speed_kmh = ?,
-        settings_json = ?, updated_at = ?
+        settings_json = ?, segments_json = ?, updated_at = ?
       WHERE id = ? AND device_id = ?
     `),
     deleteTrip: db.prepare('DELETE FROM trips WHERE id = ? AND device_id = ?'),
@@ -370,13 +379,21 @@ export function openDb(dbPath) {
       }
       const routeJson = trip.route ? JSON.stringify(trip.route) : null;
       const settingsJson = trip.settings ? JSON.stringify(trip.settings) : null;
+      const segmentsJson = JSON.stringify({
+        stageState: trip.stageState ?? null,
+        stages: trip.stages || [],
+        stops: trip.stops || [],
+        gaps: trip.gaps || [],
+        pausedMs: trip.pausedMs ?? 0,
+        gapMs: trip.gapMs ?? 0,
+      });
       if (existing) {
         stmt.updateTrip.run(
           trip.name, trip.startedAt, trip.endedAt ?? null, trip.status,
           trip.destinationName ?? null, trip.destinationLat ?? null, trip.destinationLon ?? null,
           trip.plannedDistanceM ?? null, trip.plannedDurationS ?? null, routeJson,
           trip.distanceM ?? 0, trip.movingMs ?? 0, trip.elapsedMs ?? 0, trip.maxSpeedKmh ?? 0,
-          settingsJson, now, trip.id, deviceId
+          settingsJson, segmentsJson, now, trip.id, deviceId
         );
       } else {
         stmt.insertTrip.run(
@@ -384,7 +401,7 @@ export function openDb(dbPath) {
           trip.destinationName ?? null, trip.destinationLat ?? null, trip.destinationLon ?? null,
           trip.plannedDistanceM ?? null, trip.plannedDurationS ?? null, routeJson,
           trip.distanceM ?? 0, trip.movingMs ?? 0, trip.elapsedMs ?? 0, trip.maxSpeedKmh ?? 0,
-          settingsJson, now, now
+          settingsJson, segmentsJson, now, now
         );
       }
       return tripFromRow(stmt.tripByIdAny.get(trip.id));

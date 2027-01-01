@@ -142,6 +142,11 @@ function sanitizeTrip(input, existing) {
   const settings = input.settings !== undefined ? input.settings : existing?.settings ?? null;
   if (settings != null && JSON.stringify(settings).length > 30000) throw httpError(400, 'Configurações grandes demais');
   const num = (v, fallback = 0) => (finite(v) && v >= 0 ? v : fallback);
+  const stages = Array.isArray(input.stages) ? input.stages.slice(0, 5000) : existing?.stages ?? [];
+  const stops = Array.isArray(input.stops) ? input.stops.slice(0, 5000) : existing?.stops ?? [];
+  const gaps = Array.isArray(input.gaps) ? input.gaps.slice(0, 2000) : existing?.gaps ?? [];
+  const stageState = typeof input.stageState === 'string' ? input.stageState.slice(0, 40) : existing?.stageState ?? null;
+  if (JSON.stringify({ stages, stops, gaps }).length > 400000) throw httpError(400, 'Etapas e paradas grandes demais');
 
   return {
     id,
@@ -159,6 +164,12 @@ function sanitizeTrip(input, existing) {
     movingMs: num(input.movingMs, existing?.movingMs ?? 0),
     elapsedMs: num(input.elapsedMs, existing?.elapsedMs ?? 0),
     maxSpeedKmh: num(input.maxSpeedKmh, existing?.maxSpeedKmh ?? 0),
+    pausedMs: num(input.pausedMs, existing?.pausedMs ?? 0),
+    gapMs: num(input.gapMs, existing?.gapMs ?? 0),
+    stageState,
+    stages,
+    stops,
+    gaps,
     settings,
   };
 }

@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v70';
+const CACHE = 'veloff-v76';
 const PRECACHE = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const PRECACHE = [
   './manifest.webmanifest',
   './js/util.js',
   './js/store.js',
+  './js/stages.js',
   './js/api.js',
   './js/audio.js',
   './fonts/oswald-700-latin.woff2',
@@ -63,35 +64,44 @@ self.addEventListener('fetch', (event) => {
   // Site institucional: sempre da rede e fora da cache do app (o atalho do app abre direto no velocímetro).
   if (/(^|\/)site(\/|$)/.test(url.pathname)) return;
 
-  if (req.mode === 'navigate') {
-    event.respondWith(
+  // Rede primeiro, mas se o servidor local demorar (ex.: app em segundo plano no celular)
+  // responde na hora com a cache e atualiza em segundo plano.
+  const NET_TIMEOUT_MS = 700;
+  const cacheLookup = async (fallbackUrl) =>
+    (await caches.match(req, { ignoreSearch: true })) || (fallbackUrl ? await caches.match(fallbackUrl) : null);
+
+  function networkFirst(fallbackUrl) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(res);
+      };
+      const timer = setTimeout(async () => {
+        const cached = await cacheLookup(fallbackUrl);
+        if (cached) finish(cached);
+      }, NET_TIMEOUT_MS);
       fetch(req)
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
             caches.open(CACHE).then((cache) => cache.put(req, copy));
           }
-          return res;
+          finish(res);
         })
         .catch(async () => {
-          const cached = await caches.match(req, { ignoreSearch: true });
-          if (cached) return cached;
-          return caches.match(isLivePage(url.pathname) ? './live.html' : './index.html');
-        })
-    );
+          const cached = await cacheLookup(fallbackUrl);
+          finish(cached || Response.error());
+        });
+    });
+  }
+
+  if (req.mode === 'navigate') {
+    event.respondWith(networkFirst(isLivePage(url.pathname) ? './live.html' : './index.html'));
     return;
   }
 
-  // Rede primeiro: com internet, o app sempre usa a versão publicada; sem internet, usa a cache.
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.status === 200 && (res.type === 'basic' || res.type === 'default')) {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((cached) => cached || Response.error()))
-  );
+  event.respondWith(networkFirst());
 });

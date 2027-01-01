@@ -16,6 +16,11 @@ import {
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
 import { startTour, endTour, tourSeen, showWelcome, welcomeSeen } from './js/tour.js';
+import {
+  MOVE_KMH, STOP_KMH, STOP_TOLERANCE_MS, initStages, ensureStages, applyStageFix, checkStageTimer,
+  decideStage, pauseStages, resumeStages, finishStages, markBackground, updateBackgroundSnapshot,
+  reconcileBackground, stopCountdownInfo, stageSummary, openStopOf,
+} from './js/stages.js';
 
 const $id = (id) => document.getElementById(id);
 const audio = new AudioAlerts();
@@ -165,7 +170,14 @@ const el = {
   startTripBtn: $id('startTripBtn'),
   startVideoBtn: $id('startVideoBtn'),
   startSheet: $id('startSheet'),
-  skipDestBtn: $id('skipDestBtn'),
+  destVoiceSkipBtn: $id('destVoiceSkipBtn'),
+  stageDecisionModal: $id('stageDecisionModal'),
+  stageDecisionStatus: $id('stageDecisionStatus'),
+  stageNewBtn: $id('stageNewBtn'),
+  stagePauseBtn: $id('stagePauseBtn'),
+  stageEndBtn: $id('stageEndBtn'),
+  stopCountdown: $id('stopCountdown'),
+  stopCountdownText: $id('stopCountdownText'),
   tripSheet: $id('tripSheet'),
   tripSheetKicker: $id('tripSheetKicker'),
   tripSheetTitle: $id('tripSheetTitle'),
@@ -388,6 +400,8 @@ const state = {
   watchId: null,
   wakeLock: null,
   activeTrip: null,
+  stageDecisionOpen: false,
+  returnReconcileTimer: null,
   activePoints: [],
   activeEvents: [],
   pendingRecords: [],
@@ -2196,9 +2210,11 @@ function startDestVoice() {
   destVoice.active = true;
 
   rec.onstart = () => {
+    if (destVoice.rec !== rec) return;
+    if (!destVoiceModalOpen()) openListeningModal();
     setDestVoiceUI(true);
     setDestVoiceHint('Ouvindo… fale o destino. Toque no microfone para parar.');
-    if (destVoiceModalOpen()) setDestVoiceStatus('Ouvindo… fale o destino.');
+    setDestVoiceStatus('Ouvindo… fale o destino.');
   };
   rec.onresult = (event) => {
     let finalText = '';
@@ -2211,8 +2227,9 @@ function startDestVoice() {
       else interim += `${text} `;
     }
     const shown = `${finalText}${interim}`.trim();
-    if (shown && destVoiceModalOpen()) el.destVoiceText.textContent = shown;
     if (shown) {
+      if (!destVoiceModalOpen()) openListeningModal();
+      el.destVoiceText.textContent = shown;
       el.destInput.value = shown;
       state.selectedDestination = null;
       el.destSelected.classList.add('hidden');
@@ -2245,6 +2262,7 @@ function startDestVoice() {
     setDestVoiceUI(false);
     if (el.destVoiceHint?.textContent.startsWith('Ouvindo')) setDestVoiceHint('');
     // Terminou sem ouvir nada: a tela de escuta oferece tentar de novo.
+    if (!destVoiceModalOpen()) openListeningModal();
     if (destVoiceModalOpen() && el.destVoiceTitle.textContent === 'DIGA SEU DESTINO') {
       setDestVoiceStatus('Não ouvi nada. Toque em Falar de novo.');
       el.destVoiceRetryBtn.disabled = false;
@@ -2397,11 +2415,10 @@ function renderDestVoiceResults(results) {
     small.textContent = r.displayName || '';
     btn.append(b, small);
     btn.addEventListener('click', () => {
-      // Destino escolhido: abre a tela de início com INICIAR e INICIAR + VÍDEO.
+      // Destino escolhido: inicia o trajeto automaticamente, sem outra tela.
       selectDestination(r);
       closeDestVoiceModal({ restoreFocus: false });
-      openSheet('startSheet');
-      updateStartActions();
+      startTrip({ withVideo: false, noDest: false });
     });
     el.destVoiceResults.appendChild(btn);
   });
@@ -2479,20 +2496,24 @@ function openListeningModal() {
   setDestVoiceStatus('Aguardando você falar…');
 }
 
-// Cancelar o ditado: o usuário digita o destino na tela de início.
+// Cancelar o ditado: só fecha a tela e volta ao velocímetro.
 function cancelVoice() {
   stopDestVoice(true);
-  if (!destVoiceModalOpen()) return;
   closeDestVoiceModal({ restoreFocus: false });
-  openSheet('startSheet');
-  updateStartActions();
+}
+
+function startSkipDestTrip() {
+  stopDestVoice(true);
+  closeDestVoiceModal({ restoreFocus: false });
+  if (!state.focusMode) toggleFullscreen();
+  startTrip({ withVideo: state.settings.skipVideoAuto, noDest: true });
 }
 
 // Fala a pergunta e só então abre o microfone (para o app não ouvir a própria voz).
 function speakThenListen(text) {
   let started = false;
   const go = () => {
-    if (started || !destVoiceModalOpen()) return;
+    if (started) return;
     started = true;
     startDestVoice();
   };
@@ -2521,7 +2542,6 @@ function startVoiceTrip() {
   el.liveCheck.checked = state.settings.liveDefault;
   el.startError.classList.add('hidden');
   el.startError.textContent = '';
-  openListeningModal();
   speakThenListen('DIGA SEU DESTINO');
 }
 
@@ -2688,11 +2708,18 @@ function refreshTripSheetLive() {
     const elapsed = tripElapsed(trip);
     const avg = tripAvg(trip);
     const city = cityLabel(trip.currentCity || state.currentCity);
+    const s = stopsSummary(trip);
+    let stateLine = 'Gravando pontos e salvando em TXT.';
+    if (trip.status === 'paused' || trip.stageState === 'paused') stateLine = 'Pausado — retome para continuar a gravação.';
+    else if (trip.stageState === 'briefStop') stateLine = 'Parado — aguardando os 30 s de tolerância.';
+    else if (trip.stageState === 'awaitingDecision') stateLine = 'Parado há mais de 30 s — escolha nova etapa, pausar ou encerrar.';
+    else if (trip.stageState === 'awaitingMovement') stateLine = 'Aguardando o carro andar para abrir a próxima etapa.';
     el.sheetTripStatus.innerHTML = `
       <div class="big">${fmtDuration(elapsed)}</div>
       <div>${fmtDistance(trip.distanceM || 0)} · média ${fmt1(avg)} km/h · máx ${fmt1(trip.maxSpeedKmh || 0)} km/h</div>
+      <div>Etapas: <b>${(trip.stages || []).length}</b> · paradas: <b>${s.count}</b> · parado: <b>${fmtDuration(s.stoppedMs)}</b></div>
       <div>${city ? `Localidade: <b>${escapeHtml(city)}</b>` : 'Localidade: aguardando internet'}</div>
-      <div>${trip.status === 'paused' ? 'Pausado — retome para continuar a gravação.' : 'Gravando pontos e salvando em TXT.'}</div>`;
+      <div>${stateLine}</div>`;
     el.sheetProgress.innerHTML = progressHtml(trip);
     el.sheetReminders.innerHTML = reminderRowsHtml(trip);
   }
@@ -2865,6 +2892,7 @@ function renderCityPill() {
 function renderTripHUD() {
   const trip = state.activeTrip;
   if (!trip) {
+    updateStageCountdown(null);
     el.tripStrip.classList.add('hidden');
     el.hudHint.textContent = 'Toque na velocidade para ditar o destino e iniciar';
     el.hudHint.classList.remove('hidden');
@@ -2873,8 +2901,18 @@ function renderTripHUD() {
   el.hudHint.classList.add('hidden');
   el.tripStrip.classList.remove('hidden');
   el.tripNameMini.textContent = trip.name;
-  el.tripStatusMini.textContent = trip.status === 'paused' ? 'PAUSADO' : 'GRAVANDO';
-  el.tripStatusMini.classList.toggle('paused', trip.status === 'paused');
+  const miniState = trip.status === 'paused' || trip.stageState === 'paused'
+    ? 'PAUSADO'
+    : trip.stageState === 'briefStop'
+      ? 'PARADO'
+      : trip.stageState === 'awaitingDecision'
+        ? 'DECISÃO'
+        : trip.stageState === 'awaitingMovement'
+          ? 'AGUARDANDO'
+          : 'GRAVANDO';
+  el.tripStatusMini.textContent = miniState;
+  el.tripStatusMini.classList.toggle('paused', miniState === 'PAUSADO' || miniState === 'PARADO' || miniState === 'DECISÃO');
+  updateStageCountdown(trip);
   const prog = progressText(trip);
   el.tripDestMini.textContent = prog.label;
   if (prog.hasProgress) {
@@ -3406,7 +3444,16 @@ function onPosition(pos) {
   setGpsPower(true);
 
   const trip = state.activeTrip;
-  trackStillness(trip, kmh, fix, t);
+  const stageNow = Date.now();
+  if (trip) {
+    const stageFix = { ...fix, kmh };
+    if (trip.background) reconcileTripAfterBackground(stageFix, stageNow);
+    if (trip.status === 'active') {
+      const stageActions = applyStageFix(trip, stageNow, stageFix);
+      if (stageActions.length) handleStageActions(trip, stageActions, { now: stageNow });
+    }
+    if (document.hidden) updateBackgroundSnapshot(trip, stageFix);
+  }
   if (trip && trip.status === 'active' && prev && dt > 0.2 && dt < 30) {
     const accepted = acc <= ACCEPT_ACCURACY;
     const d = haversine(prev, fix);
@@ -3682,6 +3729,7 @@ async function startTrip({ withVideo = false, noDest = false } = {}) {
       startLat: startPos?.lat ?? null,
       startLon: startPos?.lon ?? null,
     };
+    initStages(trip, now);
 
     state.activeTrip = trip;
     state.activePoints = [];
@@ -3742,6 +3790,10 @@ async function startTrip({ withVideo = false, noDest = false } = {}) {
 }
 
 function updateModeUI() {
+  if (!state.activeTrip) {
+    closeStageDecisionModal();
+    updateStageCountdown(null);
+  }
   renderTripHUD();
   // Trajeto rodando (não pausado): a barra e os botões de opções ficam bloqueados; só a tela cheia segue disponível.
   document.body.classList.toggle('trip-live', state.activeTrip?.status === 'active');
@@ -3753,16 +3805,20 @@ function updateModeUI() {
   }
 }
 
-// at: instante em que o trajeto de fato parou (parada automática) — o tempo parado não entra no tempo ativo.
-async function pauseTrip(reasonText, at = 0) {
-  const trip = state.activeTrip;
-  if (!trip || trip.status !== 'active') return;
-  const elapsed = Math.max(0, tripElapsed(trip) - (at ? Date.now() - at : 0));
+function activeElapsedAt(trip, now) {
+  if (!trip) return 0;
+  if (trip.status === 'active') return (trip.activeMs || 0) + Math.max(0, now - (trip.resumeAt || now));
+  return trip.elapsedMs ?? trip.activeMs ?? 0;
+}
+
+async function finalizePausedTrip(trip, now, reasonText = '') {
+  const elapsed = activeElapsedAt(trip, now);
   trip.activeMs = elapsed;
   trip.elapsedMs = elapsed;
   trip.resumeAt = 0;
   trip.status = 'paused';
   state.speed.lastFix = null;
+  syncStageTotals(trip);
   recordEvent(trip, 'trip_paused', { elapsedMs: elapsed });
   releaseWakeLock();
   await flushBuffer(trip);
@@ -3771,29 +3827,41 @@ async function pauseTrip(reasonText, at = 0) {
   updateModeUI();
   if (activeSheetId === 'tripSheet') renderTripSheet();
   setTransmissionPaused(true);
+  updateStageCountdown(trip);
   showToast(reasonText || 'Trajeto pausado');
   vibrate(20);
   requestSync(false);
 }
 
+async function pauseTrip(reasonText, at = 0) {
+  const trip = state.activeTrip;
+  if (!trip || trip.status !== 'active') return;
+  const now = Date.now();
+  const effectiveAt = at ? Math.min(at, now) : now;
+  const actions = pauseStages(trip, effectiveAt);
+  handleStageActions(trip, actions, { now: effectiveAt, silent: true });
+  closeStageDecisionModal();
+  await finalizePausedTrip(trip, now, reasonText);
+}
+
 async function resumeTrip() {
   const trip = state.activeTrip;
   if (!trip || trip.status !== 'paused') return;
+  const now = Date.now();
+  const actions = resumeStages(trip, now);
+  handleStageActions(trip, actions, { now, silent: true });
   trip.status = 'active';
   trip.elapsedMs = trip.activeMs || 0;
-  trip.resumeAt = Date.now();
-  // Retomada (manual ou automática) encerra a parada em aberto; a contagem de parado recomeça do zero.
-  closeStop(trip, Date.now());
-  trip.autoPause = false;
-  stillSince = 0;
+  trip.resumeAt = now;
   state.speed.lastFix = null;
+  syncStageTotals(trip);
   recordEvent(trip, 'trip_resumed', { elapsedMs: trip.activeMs || 0 });
   acquireWakeLock();
   await writeTrip(trip);
   updateModeUI();
   if (activeSheetId === 'tripSheet') renderTripSheet();
   setTransmissionPaused(false);
-  showToast('Trajeto retomado');
+  showToast('Trajeto retomado — nova etapa começa ao andar');
   vibrate(20);
   if (navigator.onLine) {
     pushLive(trip, true);
@@ -3809,36 +3877,43 @@ function renderSummary() {
   el.summaryTitle.textContent = trip.name;
   const avg = tripAvg(trip);
   const cities = (trip.cityVisits || []).map((c) => c.name).filter(Boolean);
+  const stops = stopsSummary(trip);
+  const extra = [];
+  if (stops.pausedMs > 0) extra.push(`<div class="summary-stat"><small>PAUSADO</small><b>${fmtDuration(stops.pausedMs)}</b></div>`);
+  if (stops.gapMs > 0) extra.push(`<div class="summary-stat"><small>SEM DADOS</small><b>${fmtDuration(stops.gapMs)}</b></div>`);
   el.summaryStats.innerHTML = `
     <div class="summary-stat"><small>DISTÂNCIA</small><b>${fmtDistance(trip.distanceM || 0)}</b></div>
     <div class="summary-stat"><small>DURAÇÃO</small><b>${fmtDuration(trip.elapsedMs || 0)}</b></div>
-    <div class="summary-stat"><small>TEMPO PARADO</small><b>${fmtDuration(stopsSummary(trip).stoppedMs)} · ${stopsSummary(trip).count} parada(s)</b></div>
+    <div class="summary-stat"><small>TEMPO PARADO</small><b>${fmtDuration(stops.stoppedMs)} · ${stops.count} parada(s)</b></div>
     <div class="summary-stat"><small>VELOCIDADE MÉDIA</small><b>${fmt1(avg)} km/h</b></div>
     <div class="summary-stat"><small>VELOCIDADE MÁXIMA</small><b>${fmt1(trip.maxSpeedKmh || 0)} km/h</b></div>
     <div class="summary-stat"><small>PONTOS GPS</small><b>${fmtInt(points.length)}</b></div>
+    ${extra.join('')}
     <div class="summary-stat"><small>CIDADES</small><b>${cities.length ? escapeHtml(cities.join(', ')) : '—'}</b></div>`;
   el.summarySync.textContent = '';
   openSheet('summarySheet');
   updateSyncStatus();
 }
 
-async function finishTrip() {
-  const trip = state.activeTrip;
-  if (!trip) return;
+async function finalizeFinishedTrip(trip, now) {
   audio.unlock();
-  const now = Date.now();
-  const elapsed = tripElapsed(trip);
+  const elapsed = activeElapsedAt(trip, now);
+  closeStageDecisionModal();
+  updateStageCountdown(null);
+  syncStageTotals(trip);
   trip.activeMs = elapsed;
   trip.elapsedMs = elapsed;
   trip.resumeAt = 0;
   trip.endedAt = now;
   trip.status = 'finished';
-  closeStop(trip, now);
-  stillSince = 0;
+  const stageInfo = stageSummary(trip, now);
   // Finalizar o trajeto encerra a transmissão (a única forma além do PARAR TRANSMISSÃO).
   await stopWhipBroadcast('trajeto finalizado');
   recordEvent(trip, 'trip_finished', {
-    distanceM: Math.round(trip.distanceM || 0), elapsedMs: elapsed,
+    distanceM: Math.round(trip.distanceM || 0),
+    elapsedMs: elapsed,
+    stages: stageInfo.stageCount,
+    stops: stageInfo.stopCount,
   });
   releaseWakeLock();
   const points = state.activePoints.slice();
@@ -3863,11 +3938,23 @@ async function finishTrip() {
   refreshSpeedDisplay();
   updateModeUI();
   closeSheets();
-  announce(`Trajeto finalizado: ${fmtDistance(trip.distanceM || 0)} em ${fmtDuration(elapsed)}.`, { kind: 'finish' });
+  announce(`Trajeto encerrado: ${fmtDistance(trip.distanceM || 0)} em ${fmtDuration(elapsed)}.`, { kind: 'finish' });
   vibrate([30, 80, 30]);
   computeKmTodayBase().catch(() => {});
   renderSummary();
   requestSync(false);
+}
+
+async function finishTrip() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  const now = Date.now();
+  if (trip.stageState !== 'finished') {
+    const actions = finishStages(trip, now);
+    handleStageActions(trip, actions, { now, silent: true });
+  }
+  closeStageDecisionModal();
+  await finalizeFinishedTrip(trip, now);
 }
 
 /* ---------- Menu: mostra só o que vale para o estado do trajeto ---------- */
@@ -3906,73 +3993,258 @@ function setTransmissionPaused(paused) {
   setWhipStatus(paused ? 'Transmissão pausada (trajeto pausado)' : 'AO VIVO no OpenVibe.Live');
 }
 
-/* ---------- Paradas: parado mais de 10 s vira registro no trajeto ---------- */
+/* ---------- Etapas, paradas e tolerância de 30 s ---------- */
 
-const STOP_AFTER_MS = 10000;
-const STOP_END_KMH = 3;
-let stillSince = 0;
-let stillFix = null;
+function currentFixForStages(kmh = state.speed.smoothed) {
+  const f = state.speed.lastFix;
+  return {
+    lat: f?.lat ?? null,
+    lon: f?.lon ?? null,
+    acc: f?.acc ?? null,
+    t: f?.t ?? Date.now(),
+    kmh,
+  };
+}
 
-function trackStillness(trip, kmh, fix, t) {
-  if (!trip || trip.status === 'finished') return;
-  if (kmh < 1) {
-    if (!stillSince) { stillSince = t; stillFix = fix; }
-    const hasOpen = (trip.stops || []).some((s) => !s.endedAt);
-    if (!hasOpen && t - stillSince >= STOP_AFTER_MS) openStop(trip, stillSince, stillFix);
+function syncStageTotals(trip) {
+  if (!trip) return;
+  ensureStages(trip);
+  const s = stageSummary(trip, Date.now());
+  trip.movingMs = s.movingMs;
+  trip.stoppedMs = s.stoppedMs;
+  trip.pausedMs = s.pausedMs;
+  trip.gapMs = s.gapMs;
+}
+
+function stageDecisionModalOpen() {
+  return Boolean(el.stageDecisionModal) && !el.stageDecisionModal.classList.contains('hidden');
+}
+
+function closeStageDecisionModal() {
+  state.stageDecisionOpen = false;
+  if (!el.stageDecisionModal) return;
+  el.stageDecisionModal.classList.add('hidden');
+  document.body.classList.remove('voice-modal-open');
+}
+
+function openStageDecisionModal(trip, stop) {
+  if (!el.stageDecisionModal || !trip) return;
+  if (trip.stageState !== 'awaitingDecision') {
+    closeStageDecisionModal();
     return;
   }
-  if (kmh < STOP_END_KMH) return;
-  stillSince = 0;
-  stillFix = null;
-  if (closeStop(trip, t) && trip.autoPause && trip.status === 'paused') {
-    trip.autoPause = false;
-    resumeTrip();
+  state.stageDecisionOpen = true;
+  el.stageDecisionModal.classList.remove('hidden');
+  document.body.classList.add('voice-modal-open');
+  const openStop = stop || openStopOf(trip);
+  const stopKey = openStop?.id || `${trip.id}-stop`;
+  if (trip.promptVoiceStopId !== stopKey) {
+    trip.promptVoiceStopId = stopKey;
+    const msg = 'Você parou há 30 segundos. Nova etapa, pausar ou encerrar trajeto.';
+    if (state.settings.voice) {
+      muteMicFor(msg.length * 90 + 600);
+      audio.speak(msg, { volume: state.settings.volume, interrupt: true });
+    }
+  }
+  setTimeout(() => { try { el.stageNewBtn?.focus({ preventScroll: true }); } catch { /* ignore */ } }, 60);
+}
+
+function updateStageDecisionText(trip) {
+  if (!el.stageDecisionStatus || !trip) return;
+  const stop = openStopOf(trip);
+  const total = stop ? Math.max(0, Date.now() - stop.startedAt) : 0;
+  el.stageDecisionStatus.textContent = `Parado há ${fmtDuration(total)}. O que você quer fazer?`;
+}
+
+function ensureStageDecisionPrompt(trip) {
+  if (!trip || trip.stageState !== 'awaitingDecision') return;
+  if (document.hidden) return;
+  if (stageDecisionModalOpen()) {
+    updateStageDecisionText(trip);
+    return;
+  }
+  openStageDecisionModal(trip, openStopOf(trip));
+}
+
+function handleStageActions(trip, actions, { now = Date.now(), silent = false } = {}) {
+  if (!trip || !actions?.length) return;
+  ensureStages(trip);
+  let persist = false;
+  let stageStarted = false;
+  let prompted = false;
+  for (const a of actions) {
+    switch (a.type) {
+      case 'stage_started':
+        recordEvent(trip, 'stage_started', {
+          index: a.stage.index, startedAt: a.stage.startedAt,
+          lat: a.stage.startLat, lon: a.stage.startLon,
+        });
+        recordEvent(trip, 'stage_new', { index: a.stage.index, auto: Boolean(a.auto) });
+        stageStarted = true;
+        persist = true;
+        break;
+      case 'stage_ended':
+        recordEvent(trip, 'stage_ended', {
+          index: a.stage.index, durationMs: Math.round(a.stage.durationMs || 0),
+          distanceM: Math.round(a.stage.distanceM || 0),
+        });
+        persist = true;
+        break;
+      case 'stop_started':
+        recordEvent(trip, 'stop_started', {
+          index: a.stop.index, at: a.stop.startedAt, lat: a.stop.lat, lon: a.stop.lon,
+        });
+        persist = true;
+        break;
+      case 'stop_ended':
+        recordEvent(trip, 'stop_ended', {
+          index: a.stop.index, durationMs: Math.round(a.stop.durationMs || 0),
+          kind: a.stop.kind, resolution: a.stop.resolution,
+        });
+        if (a.stop.resolution === 'new_stage' || a.stop.resolution === 'finished') closeStageDecisionModal();
+        persist = true;
+        break;
+      case 'prompt_decision':
+        recordEvent(trip, 'stop_tolerance_expired', { index: a.stop?.index ?? null, at: a.stop?.startedAt ?? null });
+        recordEvent(trip, 'decision_prompted', { index: a.stop?.index ?? null });
+        prompted = true;
+        persist = true;
+        if (!document.hidden) openStageDecisionModal(trip, a.stop);
+        break;
+      case 'decision_auto':
+        recordEvent(trip, 'stage_new', { auto: true });
+        closeStageDecisionModal();
+        if (!silent) showToast('Carro voltou a andar: nova etapa iniciada', 2800);
+        persist = true;
+        break;
+      case 'gap_detected':
+        recordEvent(trip, 'gap_detected', {
+          durationMs: Math.round(a.gap.durationMs), reason: a.gap.reason,
+          displacementM: a.gap.displacementM,
+        });
+        persist = true;
+        break;
+      case 'background_moving':
+        recordEvent(trip, 'background_moving', {});
+        persist = true;
+        break;
+      default:
+        break;
+    }
+  }
+  syncStageTotals(trip);
+  if (stageStarted) {
+    closeStageDecisionModal();
+    setTransmissionPaused(false);
+  }
+  if (prompted) setTransmissionPaused(true);
+  if (trip === state.activeTrip) {
+    updateModeUI();
+    if (activeSheetId === 'tripSheet') refreshTripSheetLive();
+    updateStageCountdown(trip);
+    if (persist) persistActiveTrip(true);
   }
 }
 
-function openStop(trip, since, fix) {
-  trip.stops = trip.stops || [];
-  const stop = { startedAt: since, endedAt: null, durationMs: 0, lat: fix?.lat ?? null, lon: fix?.lon ?? null, autoPause: false };
-  trip.stops.push(stop);
-  if (trip.status === 'active') {
-    stop.autoPause = true;
-    trip.autoPause = true;
-    pauseTrip('Parado há 10 s: trajeto pausado (parada registrada)', since).catch(() => {});
+function updateStageCountdown(trip) {
+  if (!el.stopCountdown) return;
+  if (!trip) {
+    el.stopCountdown.classList.add('hidden');
+    return;
+  }
+  const info = stopCountdownInfo(trip, Date.now());
+  if (!info) {
+    el.stopCountdown.classList.add('hidden');
+    return;
+  }
+  const secs = Math.max(0, Math.ceil(info.remainingMs / 1000));
+  el.stopCountdown.classList.remove('hidden');
+  if (el.stopCountdownText) el.stopCountdownText.textContent = `${secs}s`;
+}
+
+function processStageTick(now = Date.now()) {
+  const trip = state.activeTrip;
+  if (!trip) {
+    updateStageCountdown(null);
+    closeStageDecisionModal();
+    return;
+  }
+  ensureStages(trip);
+  const actions = checkStageTimer(trip, now);
+  if (actions.length) handleStageActions(trip, actions, { now });
+  if (trip.stageState === 'awaitingDecision') ensureStageDecisionPrompt(trip);
+  updateStageCountdown(trip);
+  syncStageTotals(trip);
+}
+
+async function handleStageDecision(decision) {
+  const trip = state.activeTrip;
+  if (!trip) {
+    closeStageDecisionModal();
+    return;
+  }
+  const now = Date.now();
+  if (trip.stageState !== 'awaitingDecision') {
+    closeStageDecisionModal();
+    return;
+  }
+  const actions = decideStage(trip, decision, now);
+  handleStageActions(trip, actions, { now, silent: true });
+  closeStageDecisionModal();
+  if (decision === 'pause') {
+    await finalizePausedTrip(trip, now, 'Trajeto pausado');
+  } else if (decision === 'finish') {
+    await finalizeFinishedTrip(trip, now);
+  } else {
+    showToast('Nova etapa: aguardando o carro voltar a andar', 2800);
+    updateModeUI();
+    await writeTrip(trip);
   }
 }
 
-function closeStop(trip, now) {
-  const open = (trip.stops || []).find((s) => !s.endedAt);
-  if (!open) return false;
-  open.endedAt = now;
-  open.durationMs = Math.max(0, now - open.startedAt);
-  return true;
+function reconcileTripAfterBackground(fix, now = Date.now()) {
+  const trip = state.activeTrip;
+  if (!trip || !trip.background) return;
+  ensureStages(trip);
+  const actions = reconcileBackground(trip, now, fix);
+  handleStageActions(trip, actions, { now });
+  if (trip.stageState === 'awaitingDecision') ensureStageDecisionPrompt(trip);
 }
 
 function stopsSummary(trip) {
-  const stops = trip.stops || [];
-  const now = Date.now();
-  const stoppedMs = stops.reduce((sum, s) => sum + (s.endedAt ? s.durationMs : Math.max(0, now - s.startedAt)), 0);
-  return { count: stops.length, stoppedMs, movingMs: trip.movingMs || 0 };
+  const s = stageSummary(trip, Date.now());
+  return {
+    count: s.stopCount,
+    stoppedMs: s.stoppedMs,
+    movingMs: s.movingMs,
+    pausedMs: s.pausedMs,
+    gapMs: s.gapMs,
+  };
 }
 
 function stopsSectionHtml(trip) {
   const stops = trip.stops || [];
-  if (!stops.length) {
-    return '<div class="detail-section"><div class="detail-section-title">PARADAS</div><div class="field-hint">Nenhuma parada de mais de 10 s.</div></div>';
-  }
   const s = stopsSummary(trip);
+  if (!stops.length) {
+    return `<div class="detail-section"><div class="detail-section-title">PARADAS</div><div class="field-hint">Nenhuma parada registrada.</div>
+      <div class="detail-progress-row"><span>Em movimento</span><b>${escapeHtml(fmtDuration(s.movingMs))}</b></div></div>`;
+  }
   const rows = stops.map((st, i) => {
     const where = st.lat != null
       ? ` · <a href="https://www.google.com/maps?q=${st.lat},${st.lon}" target="_blank" rel="noopener">${st.lat.toFixed(5)}, ${st.lon.toFixed(5)}</a>`
       : '';
     const open = st.endedAt ? '' : ' (em andamento)';
-    return `<div class="timeline-item"><time>${escapeHtml(fmtShortClock(st.startedAt))}</time><span>Parada ${i + 1} · ${escapeHtml(fmtDuration(st.durationMs || (Date.now() - st.startedAt)))}${open}${where}</span></div>`;
+    const kind = st.kind === 'long' ? 'longa' : 'curta';
+    return `<div class="timeline-item"><time>${escapeHtml(fmtShortClock(st.startedAt))}</time><span>Parada ${i + 1} (${kind}) · ${escapeHtml(fmtDuration(st.durationMs || (Date.now() - st.startedAt)))}${open}${where}</span></div>`;
   }).join('');
+  const extras = [];
+  if (s.pausedMs > 0) extras.push(`<div class="detail-progress-row"><span>Pausado</span><b>${escapeHtml(fmtDuration(s.pausedMs))}</b></div>`);
+  if (s.gapMs > 0) extras.push(`<div class="detail-progress-row"><span>Sem dados (segundo plano)</span><b>${escapeHtml(fmtDuration(s.gapMs))}</b></div>`);
   return `<div class="detail-section">
       <div class="detail-section-title">PARADAS E TEMPO</div>
       <div class="detail-progress-row"><span>Em movimento</span><b>${escapeHtml(fmtDuration(s.movingMs))}</b></div>
       <div class="detail-progress-row"><span>Parado</span><b>${escapeHtml(fmtDuration(s.stoppedMs))} · ${s.count} parada(s)</b></div>
+      ${extras.join('')}
       <div class="timeline">${rows}</div>
     </div>`;
 }
@@ -5113,10 +5385,7 @@ function bindEvents() {
     updateStartActions();
   });
   // SEM DESTINO: entra em tela cheia e inicia já. Vídeo só se o ajuste "sem destino" estiver marcado.
-  el.skipDestBtn?.addEventListener('click', () => {
-    if (!state.focusMode) toggleFullscreen();
-    startTrip({ withVideo: state.settings.skipVideoAuto, noDest: true });
-  });
+  el.destVoiceSkipBtn?.addEventListener('click', startSkipDestTrip);
   el.destVoiceBtn?.addEventListener('click', () => {
     if (destVoice.active) {
       stopDestVoice(true);
@@ -5129,6 +5398,9 @@ function bindEvents() {
     if (e.target === el.destVoiceModal) cancelVoice();
   });
   el.destVoiceConfirmBtn?.addEventListener('click', () => locateDestVoice());
+  el.stageNewBtn?.addEventListener('click', () => { handleStageDecision('new_stage').catch(() => {}); });
+  el.stagePauseBtn?.addEventListener('click', () => { handleStageDecision('pause').catch(() => {}); });
+  el.stageEndBtn?.addEventListener('click', () => { handleStageDecision('finish').catch(() => {}); });
   el.destVoiceRetryBtn?.addEventListener('click', () => {
     stopDestVoice(true);
     openListeningModal();
@@ -5309,18 +5581,32 @@ function bindEvents() {
     const trip = state.activeTrip;
     if (!trip) return;
     touchTiming(trip);
+    markBackground(trip, Date.now(), currentFixForStages());
+    syncStageTotals(trip);
     writeTrip(trip).catch(() => {});
     flushBuffer(trip).catch(() => {});
   });
   document.addEventListener('visibilitychange', () => {
+    const trip = state.activeTrip;
     if (document.hidden) {
-      const trip = state.activeTrip;
       if (trip) {
         touchTiming(trip);
+        markBackground(trip, Date.now(), currentFixForStages());
+        syncStageTotals(trip);
         writeTrip(trip).catch(() => {});
         if (trip.status === 'active') flushBuffer(trip).then(() => requestSync(false));
       }
       return;
+    }
+    if (trip?.background) {
+      const waitMs = 3000;
+      if (state.returnReconcileTimer) clearTimeout(state.returnReconcileTimer);
+      state.returnReconcileTimer = setTimeout(() => {
+        state.returnReconcileTimer = null;
+        if (!document.hidden && state.activeTrip?.background) {
+          reconcileTripAfterBackground(currentFixForStages(), Date.now());
+        }
+      }, waitMs);
     }
     if (state.activeTrip?.status === 'active') acquireWakeLock();
     if (navigator.onLine) requestSync(false);
@@ -5336,6 +5622,7 @@ function bindEvents() {
         closeDestVoiceModal();
         return;
       }
+      if (stageDecisionModalOpen()) return;
       if (!el.checklistModal.classList.contains('hidden')) {
         closeChecklistModal();
         return;
@@ -5365,14 +5652,13 @@ async function restoreActiveTrip() {
   }
   const { points, events } = await getTripData(id);
   const chunks = await getChunksByTrip(id);
+  ensureStages(trip);
   if (trip.status === 'active') {
-    const elapsed = trip.activeMs ?? trip.elapsedMs ?? 0;
-    trip.activeMs = elapsed;
-    trip.elapsedMs = elapsed;
-    trip.resumeAt = 0;
-    trip.status = 'paused';
-    await putTrip(trip);
+    trip.resumeAt = Date.now();
+  } else if (trip.status === 'paused') {
+    trip.stageState = 'paused';
   }
+  syncStageTotals(trip);
   if (!Array.isArray(trip.firedReminders)) trip.firedReminders = {};
   if (!Array.isArray(trip.cityVisits)) trip.cityVisits = [];
   state.activeTrip = trip;
@@ -5394,6 +5680,8 @@ async function restoreActiveTrip() {
 async function tick() {
   const trip = state.activeTrip;
   if (trip) {
+    processStageTick();
+    if (trip.stageState === 'awaitingDecision' && document.hidden) closeStageDecisionModal();
     renderTripHUD();
     if (trip.status === 'active') {
       checkReminders(trip);
@@ -5467,7 +5755,8 @@ async function init() {
   renderCityPill();
 
   if (restored) {
-    showToast('Trajeto anterior restaurado como pausado — toque na velocidade para retomar', 4200);
+    showToast('Trajeto anterior restaurado — o registro continua', 3600);
+    if (state.activeTrip?.stageState === 'awaitingDecision') ensureStageDecisionPrompt(state.activeTrip);
   }
 
   startWatch();

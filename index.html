@@ -258,6 +258,11 @@
       </div>
     </div>
 
+    <div id="stopCountdown" class="stop-countdown hidden" role="timer" aria-live="off">
+      <span class="stop-countdown-label">PARADO</span>
+      <span id="stopCountdownText" class="stop-countdown-value">30s</span>
+    </div>
+
     <div id="hudHint" class="hud-hint">Toque na velocidade para ditar o destino e iniciar</div>
     <div id="audioBanner" class="audio-banner hidden" role="status" aria-live="polite"></div>
   </section>
@@ -416,6 +421,20 @@
       <button id="destVoiceRetryBtn" class="btn btn-ghost dest-voice-action" type="button">Falar de novo</button>
       <button id="destVoiceConfirmBtn" class="btn btn-primary dest-voice-action" type="button">Localizar</button>
     </div>
+    <button id="destVoiceSkipBtn" class="btn btn-ghost dest-voice-skip" type="button">SEM DESTINO</button>
+  </div>
+</div>
+
+<div id="stageDecisionModal" class="dest-voice-modal stage-decision-modal hidden" role="dialog" aria-modal="true" aria-labelledby="stageDecisionTitle" aria-describedby="stageDecisionStatus">
+  <div class="dest-voice-card">
+    <div class="dest-voice-kicker">PARADA LONGA</div>
+    <h2 id="stageDecisionTitle" class="dest-voice-title">Parado há 30 s</h2>
+    <div id="stageDecisionStatus" class="dest-voice-status" role="status" aria-live="polite">O que você quer fazer?</div>
+    <div class="stage-decision-actions">
+      <button id="stageNewBtn" class="btn btn-primary dest-voice-action" type="button">NOVA ETAPA</button>
+      <button id="stagePauseBtn" class="btn btn-ghost dest-voice-action" type="button">PAUSAR</button>
+      <button id="stageEndBtn" class="btn btn-danger dest-voice-action" type="button">ENCERRAR TRAJETO</button>
+    </div>
   </div>
 </div>
 
@@ -462,7 +481,6 @@
     <div id="startError" class="form-error hidden"></div>
   </div>
   <div class="sheet-actions start-footer">
-    <button id="skipDestBtn" class="start-btn start-btn-main skip-dest-btn" type="button"><span class="start-btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg></span><span>SEM DESTINO</span></button>
     <div class="start-actions">
       <button id="startTripBtn" class="start-btn start-btn-main" type="button">
         <span class="start-btn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.9-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg></span>
@@ -473,7 +491,6 @@
         <span>INICIAR + VÍDEO</span>
       </button>
     </div>
-    <button id="skipDestBtn" class="skip-dest-btn" type="button"><span aria-hidden="true">⏺</span> SEM DESTINO</button>
   </div>
 </section>
 
@@ -492,7 +509,7 @@
     <div class="action-grid">
       <button id="pauseBtn" class="btn btn-ghost" type="button">PAUSAR</button>
       <button id="markBtn" class="btn btn-ghost" type="button">MARCAR PONTO</button>
-      <button id="finishBtn" class="btn btn-danger" type="button">PARAR</button>
+      <button id="finishBtn" class="btn btn-danger" type="button">ENCERRAR TRAJETO</button>
     </div>
 
     <div class="info-card">
