@@ -19,11 +19,21 @@ Acesso público (GitHub Pages, somente interface/PWA e transmissão): <https://f
 ## Estrutura
 
 - `index.html`, `styles.css`, `app.js`: interface principal, HUD do velocímetro, trajetos, câmera e transmissão.
-- `js/`: utilitários, IndexedDB (`store.js`), API (`api.js`) e voz/bipes (`audio.js`).
+- `js/`: utilitários, IndexedDB (`store.js`), API (`api.js`), voz/bipes (`audio.js`), hodômetro (`odometer.js`), fotos (`photos.js`) e comandos de voz offline (`voice-offline.js`).
+- `vendor/vosk/`: motor de voz offline (vosk-browser 0.0.8 e modelo `vosk-model-small-pt-0.3`, Apache 2.0).
 - `server/`: servidor HTTP, SQLite e geocodificação/rotas.
 - `live.html`, `live.js`, `live.css`: página pública do trajeto ao vivo e replay.
 - `sw.js`, `manifest.webmanifest`: PWA offline.
 - `test/`: testes `node --test`.
+
+## Comandos de voz e fotos
+
+O reconhecimento roda no aparelho, sem internet, depois de baixar o pacote de voz (31 MB) uma vez. Enquanto o pacote não está pronto, o trajeto usa a voz do navegador, que precisa de internet. O microfone só fica aberto com o app visível.
+
+- **FOTO**: a qualquer momento, com ou sem trajeto. Fotografa com a câmera traseira e a frontal e guarda com as coordenadas.
+- **MENU**: com trajeto em andamento. Depois: parar, pausar, retomar, vídeo, ponto, foto ou fechar.
+
+As fotos ficam só no aparelho, em Trajetos > Fotos e no detalhe do trajeto.
 
 ## Mostrador
 

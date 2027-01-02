@@ -923,7 +923,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 @keyframes bannerIn { from { opacity: 0; transform: translateY(6px); } }
 
 .hud-bars { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding: 0 14px; }
-.goal-rail, .visibility-rail {
+.visibility-rail {
   width: min(100%, 440px);
   min-height: 34px;
   display: flex;
@@ -940,10 +940,10 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .visibility-rail { touch-action: none; cursor: ew-resize; }
 .visibility-rail:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .rail-name { flex: 0 0 auto; font-size: 0.55rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-.vis-icon, .goal-icon { flex: 0 0 auto; font-size: 0.9rem; line-height: 1; }
+.vis-icon { flex: 0 0 auto; font-size: 0.9rem; line-height: 1; }
 .vis-icon { color: #ffd166; }
-.vis-value, .goal-value { flex: 0 0 auto; font-family: var(--font-num); font-size: 0.62rem; font-weight: 800; color: #cfd6ff; min-width: 2.6ch; text-align: right; }
-.vis-track, .goal-track {
+.vis-value { flex: 0 0 auto; font-family: var(--font-num); font-size: 0.62rem; font-weight: 800; color: #cfd6ff; min-width: 2.6ch; text-align: right; }
+.vis-track {
   position: relative;
   flex: 1 1 auto;
   min-width: 40px;
@@ -952,8 +952,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
   background: rgba(120, 140, 255, 0.2);
 }
 .vis-track { overflow: visible; }
-.goal-track { overflow: hidden; }
-.vis-fill, .goal-fill {
+.vis-fill {
   position: absolute;
   left: 0;
   top: 0;
@@ -990,8 +989,8 @@ body.sun-mode .trip-strip-foot { color: #cdd5f5; }
 body.sun-mode .trip-dest-mini { color: #fff; }
 body.sun-mode .pill { background: #050505; border-color: rgba(255, 255, 255, 0.35); color: #fff; }
 body.sun-mode .pill-city { color: #fff; }
-body.sun-mode .visibility-rail, body.sun-mode .goal-rail { background: #000; border-color: rgba(255, 255, 255, 0.5); }
-body.sun-mode .vis-value, body.sun-mode .goal-value, body.sun-mode .goal-km, body.sun-mode .menu-btn, body.sun-mode .icon-btn { color: #fff; }
+body.sun-mode .visibility-rail { background: #000; border-color: rgba(255, 255, 255, 0.5); }
+body.sun-mode .vis-value, body.sun-mode .menu-btn, body.sun-mode .icon-btn { color: #fff; }
 body.sun-mode .bg-fx { display: none; }
 
 .checklist-modal {
@@ -1545,14 +1544,6 @@ body.voice-modal-open { overflow: hidden; }
 .lg-now { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .lg-max { background: var(--magenta); box-shadow: 0 0 8px var(--magenta); }
 
-/* ---------- Meta diária (barra horizontal) ---------- */
-.goal-fill {
-  width: 0%;
-  background: linear-gradient(90deg, var(--lime), var(--cyan));
-  box-shadow: 0 0 10px rgba(198, 255, 0, 0.4);
-  transition: width 0.4s ease;
-}
-.goal-km { flex: 0 0 auto; font-family: var(--font-num); font-size: 0.56rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
 
 /* ---------- Janela da câmera ---------- */
 .cam-window {
@@ -1850,13 +1841,12 @@ input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-i
   .sheet-head, .sheet-actions { padding-left: 14px; padding-right: 14px; }
   .brand-tag { display: none; }
   .brand-note { font-size: 0.53rem; }
-  #netPill { display: none; }
   :root { --rail-space: 8px; }
   .hud { padding: 4px max(var(--rail-space), env(safe-area-inset-right)) 8px max(var(--rail-space), env(safe-area-inset-left)); min-height: 0; }
   .speed-stage { gap: 6px; padding: 2px 0 4px; }
   .gauge-wrap { width: min(100%, calc(100dvh - 380px), 1040px); }
   .trip-strip { padding: 11px 12px; }
-  .goal-rail, .visibility-rail { min-height: 32px; padding: 5px 11px; gap: 7px; }
+  .visibility-rail { min-height: 32px; padding: 5px 11px; gap: 7px; }
   .hud-bars { padding: 0 12px; }
   .stats-grid, .data-sheet .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .data-sheet-body { padding-left: 14px; padding-right: 14px; }
@@ -2096,8 +2086,14 @@ button.build-tag:hover, button.build-tag:focus-visible { background: rgba(0, 245
 .scenario-name { font-size: 0.78rem; font-weight: 700; text-align: left; }
 /* Tela cheia com cenário: fundo levemente desfocado, velocímetro nítido por cima */
 /* Tela cheia com cenário: cenário nítido, só um escurecimento leve para o número ler bem */
-body.focus-mode.has-scenario::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(rgba(5, 6, 13, 0.12), rgba(5, 6, 13, 0.28)), var(--scenario) center / cover no-repeat; }
-body.focus-mode.has-scenario .speed-stage { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 22px rgba(255, 176, 32, 0.55)); }body.focus-mode.has-scenario .speed-stage, body.focus-mode.has-scenario .hud { position: relative; z-index: 1; }
+body.focus-mode.has-scenario::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none; will-change: transform; background: linear-gradient(rgba(5, 6, 13, 0.12), rgba(5, 6, 13, 0.28)), var(--scenario) center / cover no-repeat; }
+/* Sem filtro no mostrador inteiro: com o fundo animado, o celular refazia o borrão da tela toda a cada quadro e travava.
+   Mostrador e cenário em camadas separadas, e animações contínuas paradas. */
+body.focus-mode .speed-stage { will-change: transform; }
+body.focus-mode.has-scenario .tick-label { paint-order: stroke; stroke: rgba(5, 6, 13, 0.8); stroke-width: 3px; }
+body.focus-mode .peak-halo, body.focus-mode .bg-fx::after { animation: none; }
+body.focus-mode .peak-halo { opacity: 0; }
+body.focus-mode.has-scenario .speed-stage, body.focus-mode.has-scenario .hud { position: relative; z-index: 1; }
 
 /* Abas da folha Aparência: Velocímetros | Cenários */
 .look-tabs { display: flex; gap: 6px; margin: 6px 0 12px; }
@@ -2206,6 +2202,10 @@ body.focus-mode .speak-num-btn[aria-pressed="true"] { background: #ffb020; color
 .status-leads { position: fixed; left: 0; right: 0; bottom: 0; z-index: 85; height: var(--leads-h); display: flex; align-items: center; justify-content: center; gap: 18px; padding: 0 12px; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .status-leads > * { flex: 0 0 auto; }
 .status-leads .gps-dot { transform: scale(0.9); }
+.status-leads .sync-dot { width: 32px; padding: 0; }
+.km-pill { font-family: var(--font-num); font-size: 0.78rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.km-pill b { font-size: 1.05rem; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.km-pill.is-arriving, .km-pill.is-arriving b { color: #2dffb3; }
 
 /* Opções agora ficam só no menu redondo (à direita). A barra de baixo sai; o rodapé de status fica no lugar. */
 .function-bar { display: none !important; }
@@ -2290,7 +2290,34 @@ body.focus-mode { padding-bottom: 0 !important; }
 .sync-dot.is-red .wifi-off { display: inline-block; }
 .sync-dot.is-red .wifi-on { display: none; }
 .sync-dot-ico svg { display: block; }
-.sync-pill-txt { white-space: nowrap; }
+/* Aviso do comando FOTO. Não recebe toque: o velocímetro segue por baixo. */
+.photo-fx { position: fixed; inset: 0; z-index: 120; pointer-events: none; visibility: hidden; transition: visibility 0s 0.3s; }
+.photo-fx.is-on { visibility: visible; transition: none; }
+.photo-flash { position: absolute; inset: 0; background: #fff; opacity: 0; will-change: opacity; }
+.photo-card { position: absolute; left: 50%; top: max(14px, env(safe-area-inset-top)); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; border-radius: 16px; border: 1px solid rgba(255, 176, 32, 0.6); background: rgba(5, 6, 13, 0.92); opacity: 0; transform: translate(-50%, -24px); transition: opacity 0.25s ease, transform 0.25s ease; will-change: transform, opacity; }
+.photo-fx.is-on .photo-card { opacity: 1; transform: translate(-50%, 0); }
+.photo-slots { display: flex; gap: 8px; }
+.photo-slot { position: relative; width: 112px; height: 84px; border-radius: 10px; overflow: hidden; background: #10152c; border: 2px solid rgba(255, 255, 255, 0.18); }
+.photo-slot img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.25); transition: opacity 0.25s ease, transform 0.35s ease-out; }
+.photo-slot.is-done { border-color: #2dffb3; }
+.photo-slot.is-done img { opacity: 1; transform: none; }
+.photo-slot.is-failed { border-color: #ff3b55; }
+.photo-slot span { position: absolute; left: 0; right: 0; bottom: 0; padding: 3px 0; background: rgba(5, 6, 13, 0.75); color: #fff; font: 800 0.6rem/1.2 system-ui, sans-serif; letter-spacing: 0.08em; text-align: center; }
+.photo-status { color: #fff; font: 800 0.9rem/1.2 system-ui, sans-serif; }
+
+/* Galeria de fotos */
+.photo-grid { white-space: normal; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.photo-item { margin: 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--stroke); background: rgba(18, 25, 60, 0.75); }
+.photo-item > button { display: block; width: 100%; padding: 0; border: 0; background: #05060d; cursor: pointer; }
+.photo-item img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.photo-item figcaption { display: flex; flex-direction: column; gap: 4px; padding: 9px 10px; font-size: 0.74rem; color: var(--muted); overflow-wrap: anywhere; }
+.photo-item figcaption b { color: var(--text); }
+.photo-item figcaption a { color: var(--cyan); }
+.photo-item-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.photo-viewer { max-width: 100vw; max-height: 100dvh; margin: auto; padding: 0; border: 0; background: transparent; }
+.photo-viewer img { display: block; max-width: 100vw; max-height: 100dvh; }
+.photo-viewer::backdrop { background: rgba(0, 0, 0, 0.92); }
+
 .voice-command-modal { z-index: 95; }
 .voice-command-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .voice-command-grid .btn { min-height: 54px; font-size: 0.86rem; font-weight: 800; letter-spacing: 0.04em; }

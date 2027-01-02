@@ -97,10 +97,6 @@
 
     <div class="settings-group">
       <div class="settings-title">Geral</div>
-      <label class="field compact">
-        <span>Meta diária (km; 0 desliga)</span>
-        <input id="dailyGoalInput" type="number" min="0" max="1000" step="5" inputmode="numeric">
-      </label>
       <label class="check-row"><input id="dataPanelOpenCheck" type="checkbox"><span>Abrir o painel de dados ao iniciar</span></label>
     </div>
 
@@ -108,6 +104,8 @@
       <div class="settings-title">Voz e alertas</div>
       <label class="check-row"><input id="soundCheck" type="checkbox"><span>Sons de alerta (bipes)</span></label>
       <label class="check-row"><input id="voiceCheck" type="checkbox"><span>Voz falada em português</span></label>
+      <label class="check-row"><input id="voiceCommandsCheck" type="checkbox"><span>Comandos de voz: FOTO a qualquer momento e MENU no trajeto</span></label>
+      <div id="voiceEngineInfo" class="field-hint"></div>
       <label class="field compact">
         <span>Volume <b id="volumeValue">80%</b></span>
         <input id="volumeRange" type="range" min="0" max="100" step="5" value="80">
@@ -178,13 +176,6 @@
     </div>
 
     <div class="hud-bars">
-      <div id="goalRail" class="goal-rail" role="img" aria-label="Meta diária">
-        <span class="goal-icon" aria-hidden="true">🎯</span>
-        <span class="rail-name">Meta</span>
-        <div class="goal-track"><div class="goal-fill" id="goalFill"></div></div>
-        <span class="goal-value" id="goalValue">0%</span>
-        <span class="goal-km" id="goalKm">0 km</span>
-      </div>
       <div id="visibilityRail" class="visibility-rail" role="slider" tabindex="0" aria-label="Visibilidade do velocímetro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="55" aria-orientation="horizontal">
         <span class="vis-icon" aria-hidden="true">☀</span>
         <span class="rail-name">Brilho</span>
@@ -425,7 +416,7 @@
   </div>
 </div>
 
-<div id="stageDecisionModal" class="dest-voice-modal stage-decision-modal hidden" role="dialog" aria-modal="true" aria-labelledby="stageDecisionTitle" aria-describedby="stageDecisionStatus">
+<div id="stageDecisionModal" data-keep-focus class="dest-voice-modal stage-decision-modal hidden" role="dialog" aria-modal="true" aria-labelledby="stageDecisionTitle" aria-describedby="stageDecisionStatus">
   <div class="dest-voice-card">
     <div class="dest-voice-kicker">PARADA LONGA</div>
     <h2 id="stageDecisionTitle" class="dest-voice-title">Parado há 30 s</h2>
@@ -438,22 +429,35 @@
   </div>
 </div>
 
-<section id="voiceMenuModal" class="dest-voice-modal voice-command-modal hidden" role="dialog" aria-modal="true" aria-labelledby="voiceMenuTitle" aria-describedby="voiceMenuStatus">
+<section id="voiceMenuModal" data-keep-focus class="dest-voice-modal voice-command-modal hidden" role="dialog" aria-modal="true" aria-labelledby="voiceMenuTitle" aria-describedby="voiceMenuStatus">
   <div class="dest-voice-card">
     <button id="voiceMenuCloseBtn" class="icon-btn dest-voice-close" type="button" aria-label="Fechar menu por voz">✕</button>
     <div class="dest-voice-kicker">MENU POR VOZ</div>
     <h2 id="voiceMenuTitle" class="dest-voice-title">O que você quer fazer?</h2>
-    <div id="voiceMenuStatus" class="dest-voice-status" role="status" aria-live="polite">Ouvindo… diga parar, pausar, vídeo ou ponto.</div>
+    <div id="voiceMenuStatus" class="dest-voice-status" role="status" aria-live="polite">Ouvindo… diga parar, pausar, vídeo, ponto ou foto.</div>
     <div id="voiceMenuTranscript" class="dest-voice-text voice-command-transcript hidden" aria-live="polite"></div>
     <div class="voice-command-grid">
       <button id="voiceMenuEndBtn" class="btn btn-danger" type="button">PARAR</button>
       <button id="voiceMenuPauseBtn" class="btn btn-ghost" type="button">PAUSAR</button>
       <button id="voiceMenuVideoBtn" class="btn btn-ghost" type="button">VÍDEO</button>
       <button id="voiceMenuPointBtn" class="btn btn-ghost" type="button">PONTO</button>
+      <button id="voiceMenuPhotoBtn" class="btn btn-ghost" type="button">FOTO</button>
     </div>
     <div class="field-hint">Diga <b>MENU</b> a qualquer momento. Depois fale uma opção. Em <b>Ponto</b>, diga em seguida o que é esse ponto.</div>
   </div>
 </section>
+
+<!-- Aviso do comando FOTO: só mostra, não recebe toque nem bloqueia o velocímetro. -->
+<div id="photoFx" class="photo-fx" aria-hidden="true">
+  <div id="photoFlash" class="photo-flash"></div>
+  <div class="photo-card">
+    <div class="photo-slots">
+      <div class="photo-slot" data-facing="environment"><img alt=""><span>TRASEIRA</span></div>
+      <div class="photo-slot" data-facing="user"><img alt=""><span>FRONTAL</span></div>
+    </div>
+    <div id="photoStatus" class="photo-status"></div>
+  </div>
+</div>
 
 <div id="overlay" class="overlay hidden"></div>
 
@@ -579,6 +583,7 @@
       <button class="menu-item" type="button" data-menu-target="settingsBtn" data-menu-scope="idle"><span aria-hidden="true">⚙</span><b>Ajustes</b></button>
       <button class="menu-item" type="button" data-menu-target="aboutBtn" data-menu-scope="idle"><span aria-hidden="true">ℹ</span><b>Sobre</b></button>
       <button class="menu-item" type="button" data-menu-target="gpsStatusBtn" data-menu-scope="idle"><span aria-hidden="true">●</span><b>GPS</b></button>
+      <button class="menu-item" type="button" data-menu-target="photoBtn" data-menu-scope="any"><span aria-hidden="true">📸</span><b>Foto</b></button>
       <button class="menu-item" type="button" data-menu-target="camBtn" data-menu-scope="trip"><span aria-hidden="true">📷</span><b>Câmera</b></button>
       <button class="menu-item" type="button" data-menu-target="appearanceBtn" data-menu-scope="idle"><span aria-hidden="true">Aa</span><b>Fontes e velocímetros</b></button>
       <button class="menu-item" type="button" data-menu-target="fullscreenBtn" data-menu-scope="any"><span aria-hidden="true" class="icon-expand"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></span><b>Tela</b></button>
@@ -667,6 +672,7 @@
   <button id="dataPanelBtn" class="func-btn" type="button" title="Mostrar/esconder dados" aria-label="Alternar painel de dados" aria-pressed="false"><span class="func-ico" aria-hidden="true">▤</span><span class="func-label">Dados</span></button>
   <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
   <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
+  <button id="photoBtn" class="func-btn" type="button" title="Foto das duas câmeras" aria-label="Tirar foto das duas câmeras"><span class="func-ico" aria-hidden="true">📸</span><span class="func-label">Foto</span></button>
   <button id="aboutBtn" class="func-btn" type="button" title="Sobre o VELOFF" aria-label="Sobre o VELOFF"><span class="func-ico" aria-hidden="true">ℹ</span><span class="func-label">Sobre</span></button>
   
 </nav>
@@ -776,8 +782,8 @@
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1382518195683504" crossorigin="anonymous"></script>
 <div id="statusLeads" class="status-leads" role="status" aria-label="Estado do sistema: GPS, internet, envio e transmissão">
   <button id="gpsStatusBtn" class="func-btn func-gps gps-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="func-ico gps-dot" aria-hidden="true"></span><span class="func-label">GPS</span></button>
-  <button id="syncPill" class="sync-dot" type="button" aria-label="Internet" title="Internet: toque para detalhes"><span class="sync-dot-ico" aria-hidden="true"><svg class="wifi-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.6a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg><svg class="wifi-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.6a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0M3 3l18 18"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg></span><span id="syncPillTxt" class="sync-pill-txt">INTERNET</span></button>
-  <span id="netPill" class="pill pill-off">OFFLINE</span>
+  <button id="syncPill" class="sync-dot" type="button" aria-label="Internet" title="Internet: toque para detalhes"><span class="sync-dot-ico" aria-hidden="true"><svg class="wifi-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.6a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg><svg class="wifi-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.6a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0M3 3l18 18"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg></span></button>
+  <span id="kmPill" class="km-pill hidden" role="img" aria-label="Quilômetros percorridos hoje" title="Quilômetros percorridos hoje"><b id="kmValue">0,0</b> km</span>
   <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title=""> <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V16H8v1.5a1.5 1.5 0 0 1-3 0V16H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1zm2.2 0h9.6l-1.1-3.2H8.3zM7.5 13.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg> </span>
   <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>
 </div>

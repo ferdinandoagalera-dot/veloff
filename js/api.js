@@ -1,5 +1,5 @@
 import {
-  getMeta, setMeta, getTrip, getPendingChunks, updateChunk, removeChunkFile, getAllChunks,
+  getMeta, setMeta, getTrip, getPendingChunks, getChunk, updateChunk, removeChunkFile, getUnsentChunks,
 } from './store.js';
 
 let devicePromise = null;
@@ -170,22 +170,18 @@ export async function queueTripDeletion(tripId) {
 }
 
 export async function getOutboxStatus() {
-  const chunks = await getAllChunks();
-  let pending = 0;
+  const chunks = await getUnsentChunks();
   let blocked = 0;
   const errors = new Set();
   const trips = new Set();
   for (const c of chunks) {
-    if (!c.uploadedAt) {
-      pending += 1;
-      trips.add(c.tripId);
-      if (c.blocked) blocked += 1;
-      if (c.error) errors.add(c.error);
-    }
+    trips.add(c.tripId);
+    if (c.blocked) blocked += 1;
+    if (c.error) errors.add(c.error);
   }
   const deletes = (await getMeta('pendingDeletes')) || [];
   return {
-    pending,
+    pending: chunks.length,
     blocked,
     pendingDeletes: deletes.length,
     tripIds: [...trips],
@@ -216,10 +212,12 @@ export async function syncPending(onProgress) {
       await setMeta('pendingDeletes', stillPending);
     }
 
-    const chunks = await getPendingChunks();
+    const pendingChunks = await getPendingChunks();
     const savedTrips = new Set();
-    for (const chunk of chunks) {
+    for (const { id } of pendingChunks) {
       if (!navigator.onLine) break;
+      const chunk = await getChunk(id);
+      if (!chunk || chunk.uploadedAt) continue;
       try {
         if (!savedTrips.has(chunk.tripId)) {
           const trip = await getTrip(chunk.tripId);

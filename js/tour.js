@@ -9,11 +9,15 @@ export const TOUR_STEPS = [
   { sel: '#camBtn', title: 'Câmera', text: 'Aparece só com um trajeto em andamento. Mostra a prévia e permite transmitir ao vivo.' },
   { sel: '#historyBtn', title: 'Trajetos', text: 'Lista os trajetos anteriores, com o resumo e o traçado de cada um.' },
   { sel: '#brightnessToggle', title: 'Brilho', text: 'O ☀ mostra ou esconde a barra de brilho da tela.' },
+  { sel: '#syncPill', title: 'Internet', text: 'Verde: com internet. Vermelho: sem internet. Sem internet tudo fica salvo no celular e é enviado depois. Toque para ver os detalhes.' },
+  { sel: '#kmPill', title: 'Quilômetros', text: 'Quantos quilômetros você percorreu hoje, com ou sem trajeto. Fica verde quando faltam 10% para chegar ao destino. Parado e sem trajeto, o número some.' },
   { sel: '#carStatus', title: 'Placa do veículo', text: 'Verde: a placa está cadastrada no sistema. Vermelho: não cadastrada. Os ajustes têm o campo da placa.' },
   { sel: '#brandMark', title: 'Emergência', text: 'Toque duas vezes na logo para transmitir ao vivo na hora, sem abrir a câmera. Se você definiu um PIN, ele será pedido.' },
 ];
 
 const WELCOME_KEY = 'veloff.welcome.seen';
+// Aumente quando o texto mudar: quem já usa o app vê as boas-vindas de novo, uma vez.
+const WELCOME_VERSION = '2';
 
 // Modal de boas-vindas (primeira abertura): explica o que o sistema faz. Ao fechar, chama onDone.
 export function showWelcome(onDone) {
@@ -26,16 +30,19 @@ export function showWelcome(onDone) {
       <div class="welcome-scroll">
         <div class="welcome-kicker">BEM-VINDO</div>
         <h2 id="welcomeTitle" class="welcome-title">VELOFF</h2>
-        <p class="welcome-lead">Um velocímetro GPS para o motorista, com registro dos trajetos e transmissão de emergência.</p>
+        <p class="welcome-lead">Um velocímetro GPS para o motorista, com registro dos trajetos, comandos de voz, fotos e transmissão de emergência.</p>
         <div class="welcome-gps">
           <span class="welcome-dot" aria-hidden="true"></span>
           <div><b>Ligue o GPS do celular.</b> Quando o botão <b>GPS</b> da barra fica <b style="color:#8bffd9">verde</b>, o sinal está bom e a velocidade é confiável.</div>
         </div>
         <ul class="welcome-list">
-          <li><b>Velocidade e trajeto.</b> Mostra a velocidade, a distância e o tempo. Funciona sem internet.</li>
-          <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta.</li>
-          <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto e a voz continuam funcionando. Só o registro no portal fica para depois: ele é enviado quando a internet voltar.</li>
-          <li><b>Histórico.</b> Cada trajeto fica salvo no aparelho, com o traçado e o resumo.</li>
+          <li><b>Diga FOTO.</b> A qualquer momento, com ou sem trajeto, o app tira uma foto da câmera traseira e uma da frontal e guarda com o local. O velocímetro não para.</li>
+          <li><b>Diga MENU.</b> Com um trajeto em andamento, abre o menu por voz. Depois diga: parar, pausar, retomar, vídeo, ponto ou foto.</li>
+          <li><b>Microfone e câmera.</b> Ao tocar em Começar, o celular pede o microfone. Os comandos são ouvidos só com o app aberto na tela. O pacote de voz (31 MB) é baixado uma vez; prefira o Wi-Fi.</li>
+          <li><b>Velocidade e quilômetros.</b> Andando, com ou sem trajeto, o rodapé mostra os quilômetros percorridos hoje. O número fica verde quando faltam 10% para chegar ao destino. Parado e sem trajeto, fica só o velocímetro. Na tela cheia a contagem continua.</li>
+          <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta. A busca do endereço precisa de internet.</li>
+          <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto, as fotos e os comandos de voz continuam funcionando. O registro do trajeto é enviado ao portal quando a internet voltar.</li>
+          <li><b>Histórico e fotos.</b> Em Trajetos ficam o traçado e o resumo de cada um, e o botão Fotos. As fotos ficam só neste aparelho.</li>
           <li><b>Avisos por voz.</b> Avisa a velocidade e os marcos do trajeto (pode ser desligado nos ajustes).</li>
           <li><b>Transmissão ao vivo.</b> Com a placa cadastrada, a câmera transmite para o painel de monitoramento. A transmissão para quando você toca em parar.</li>
         </ul>
@@ -47,7 +54,7 @@ export function showWelcome(onDone) {
     </div>`;
   document.body.appendChild(root);
   const close = () => {
-    try { localStorage.setItem(WELCOME_KEY, '1'); } catch { /* modo privado */ }
+    try { localStorage.setItem(WELCOME_KEY, WELCOME_VERSION); } catch { /* modo privado */ }
     root.remove();
     onDone?.();
   };
@@ -55,7 +62,7 @@ export function showWelcome(onDone) {
 }
 
 export function welcomeSeen() {
-  try { return localStorage.getItem(WELCOME_KEY) === '1'; } catch { return false; }
+  try { return localStorage.getItem(WELCOME_KEY) === WELCOME_VERSION; } catch { return false; }
 }
 
 export function tourSeen() {

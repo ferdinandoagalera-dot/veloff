@@ -6,7 +6,7 @@ import {
 } from './js/util.js';
 import {
   getMeta, setMeta, putTrip, getTrip, getAllTrips, addPoints, addEvents, getTripData,
-  getAllChunks, getChunksByTrip, putChunk, updateChunk, deleteTripLocal, writeChunkFile,
+  getUnsentChunks, getChunksByTrip, putChunk, updateChunk, deleteTripLocal, writeChunkFile,
   removeChunkFile, storageEstimate,
 } from './js/store.js';
 import {
@@ -15,6 +15,13 @@ import {
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
+import { odometerStep } from './js/odometer.js';
+import {
+  offlineVoiceStatus, onOfflineVoiceStatus, offlineVoiceSupported, loadOfflineVoice, listenOffline,
+} from './js/voice-offline.js';
+import {
+  addPhoto, getPhoto, getAllPhotos, getTripPhotos, deletePhoto, detachTripPhotos, capturePhoto, grabFrame, SETTLE_MS,
+} from './js/photos.js';
 import { startTour, endTour, tourSeen, showWelcome, welcomeSeen } from './js/tour.js';
 import {
   MOVE_KMH, STOP_KMH, STOP_TOLERANCE_MS, initStages, ensureStages, applyStageFix, checkStageTimer,
@@ -36,7 +43,6 @@ const root = document.documentElement;
 const APP_BASE = location.pathname === '/veloff' || location.pathname.startsWith('/veloff/') ? '/veloff' : '';
 
 const el = {
-  netPill: $id('netPill'),
   installBtn: $id('installBtn'),
   dataPanelBtn: $id('dataPanelBtn'),
   camBtn: $id('camBtn'),
@@ -46,7 +52,8 @@ const el = {
   gpsStatusBtn: $id('gpsStatusBtn'),
   cityPill: $id('cityPill'),
   syncPill: $id('syncPill'),
-  syncPillTxt: $id('syncPillTxt'),
+  kmPill: $id('kmPill'),
+  kmValue: $id('kmValue'),
   speedStage: $id('speedStage'),
   speedTap: $id('speedTap'),
   speedValue: $id('speedValue'),
@@ -94,10 +101,6 @@ const el = {
   recordInfo: $id('recordInfo'),
   copyRecordBtn: $id('copyRecordBtn'),
   mapRecordLink: $id('mapRecordLink'),
-  goalRail: $id('goalRail'),
-  goalFill: $id('goalFill'),
-  goalValue: $id('goalValue'),
-  goalKm: $id('goalKm'),
   camWindow: $id('camWindow'),
   camVideo: $id('camVideo'),
   camStatus: $id('camStatus'),
@@ -122,7 +125,6 @@ const el = {
   brandMark: $id('brandMark'),
   emergencyPin: $id('emergencyPin'),
   plateInput: $id('plateInput'),
-  dailyGoalInput: $id('dailyGoalInput'),
   dataPanelOpenCheck: $id('dataPanelOpenCheck'),
   gaugeGallery: $id('gaugeGallery'),
   appearanceBtn: $id('appearanceBtn'),
@@ -184,6 +186,13 @@ const el = {
   voiceMenuVideoBtn: $id('voiceMenuVideoBtn'),
   voiceMenuPointBtn: $id('voiceMenuPointBtn'),
   voiceMenuCloseBtn: $id('voiceMenuCloseBtn'),
+  voiceMenuPhotoBtn: $id('voiceMenuPhotoBtn'),
+  photoBtn: $id('photoBtn'),
+  photoFx: $id('photoFx'),
+  photoFlash: $id('photoFlash'),
+  photoStatus: $id('photoStatus'),
+  voiceCommandsCheck: $id('voiceCommandsCheck'),
+  voiceEngineInfo: $id('voiceEngineInfo'),
   stopCountdown: $id('stopCountdown'),
   stopCountdownText: $id('stopCountdownText'),
   tripSheet: $id('tripSheet'),
@@ -296,7 +305,6 @@ const DEFAULT_SETTINGS = {
   reminders: DEFAULT_REMINDERS,
   liveDefault: true,
   skipVideoAuto: false,
-  dailyGoalKm: 100,
   dataPanelOpen: false,
   brightnessShown: false,
   gaugeMax: 200,
@@ -350,6 +358,7 @@ function normalizeSettings(raw) {
     gaugeScenario: typeof src.gaugeScenario === 'string' ? src.gaugeScenario.replace(/[^A-Za-z0-9._-]/g, '') : null,
     sound: src.sound !== false,
     voice: src.voice !== false,
+    voiceCommands: src.voiceCommands !== false,
     volume: num(Number(src.volume), 0.8, 0, 1),
     speakStepKmh: num(Number(src.speakStepKmh), 5, 0, 100),
     speakNumber: src.speakNumber === true,
@@ -360,7 +369,6 @@ function normalizeSettings(raw) {
     reminders,
     liveDefault: src.liveDefault !== false,
     skipVideoAuto: src.skipVideoAuto === true,
-    dailyGoalKm: num(Number(src.dailyGoalKm), 100, 0, 1000),
     dataPanelOpen: src.dataPanelOpen === true,
     brightnessShown: src.brightnessShown === true,
     gaugeMax: num(Number(src.gaugeMax), 200, 120, 400),
@@ -376,10 +384,16 @@ const state = {
     has: false,
     smoothed: 0,
     lastFix: null,
+    // Última posição recebida e a hora em que chegou; não zera ao pausar (vigia do GPS e fotos).
+    lastSeenFix: null,
+    lastSeenAt: 0,
     heading: null,
     currentAlt: null,
     currentAcc: null,
   },
+  // Última posição somada ao hodômetro (js/odometer.js).
+  odoAnchor: null,
+  lastMovingAt: 0,
   overspeed: false,
   testSpeed: null,
   geoBlocked: false,
@@ -406,6 +420,7 @@ const state = {
     composer: null,
   },
   watchId: null,
+  watchStartedAt: 0,
   wakeLock: null,
   activeTrip: null,
   stageDecisionOpen: false,
@@ -508,12 +523,9 @@ function refreshSpeedDisplay() {
 function updateNet() {
   state.netOnline = navigator.onLine;
   const on = state.netOnline;
-  el.netPill.textContent = on ? 'ONLINE' : 'OFFLINE';
-  el.netPill.className = `pill ${on ? 'pill-on' : 'pill-off'}`;
   // Indicador do rodapé: só internet. Vermelho = sem internet (ligue e verifique); verde = conectado.
   el.syncPill?.classList.toggle('is-red', !on);
   el.syncPill?.classList.toggle('is-green', on);
-  if (el.syncPillTxt) el.syncPillTxt.textContent = on ? 'INTERNET OK' : 'SEM INTERNET';
   el.syncPill?.setAttribute('aria-label', on ? 'Internet conectada' : 'Sem internet');
 }
 
@@ -917,14 +929,22 @@ function updateSpeedAppearance(speed) {
     else if (speed >= b.orange) { color = '#ff8a00'; glow = 'rgba(255, 138, 0, 0.55)'; }
     else if (speed >= b.green) { color = '#c6ff00'; glow = 'rgba(198, 255, 0, 0.5)'; }
   }
-  root.style.setProperty('--speed-color', color);
-  root.style.setProperty('--speed-glow', glow);
+  // Trocar variável na raiz recalcula o estilo da página toda: só quando a cor muda de fato.
+  if (root.style.getPropertyValue('--speed-color') !== color) {
+    root.style.setProperty('--speed-color', color);
+    root.style.setProperty('--speed-glow', glow);
+  }
   el.speedStage.classList.toggle('overspeed', state.overspeed);
   return { wasOver, isOver: state.overspeed };
 }
 
+let renderedSpeedKey = '';
+
 function renderSpeed(kmh) {
   const safe = clampNum(kmh);
+  const key = `${safe.toFixed(1)}|${gaugeMax()}`;
+  if (key === renderedSpeedKey) return;
+  renderedSpeedKey = key;
   const text = String(Math.round(safe));
   el.speedValue.textContent = text;
   el.speedValue.dataset.digits = String(Math.min(text.length, 4));
@@ -1388,7 +1408,7 @@ function applyDataPanelOpen(open, persist = true) {
   }
 }
 
-/* ---------- Meta diária ---------- */
+/* ---------- Quilômetros percorridos no dia (rodapé) ---------- */
 
 function startOfLocalDay(ms = Date.now()) {
   const d = new Date(ms);
@@ -1414,30 +1434,45 @@ async function computeKmTodayBase() {
   } catch {
     state.kmTodayBase = 0;
   }
-  renderGoalRail();
+  renderKmToday();
+}
+
+// Distância andada sem trajeto em andamento, em metros por dia: { [dayKey()]: m }.
+const FREE_KM_KEY = 'veloff.free.distance';
+let freeByDay = {};
+let freeSavedAt = 0;
+try { freeByDay = JSON.parse(localStorage.getItem(FREE_KM_KEY)) || {}; } catch { /* modo privado */ }
+
+function freeTodayM() {
+  return freeByDay[dayKey()] || 0;
+}
+
+function addFreeDistance(meters) {
+  freeByDay[dayKey()] = freeTodayM() + meters;
+  if (Date.now() - freeSavedAt >= 5000) saveFreeDistance();
+}
+
+function saveFreeDistance() {
+  freeSavedAt = Date.now();
+  try { localStorage.setItem(FREE_KM_KEY, JSON.stringify(freeByDay)); } catch { /* modo privado */ }
 }
 
 function kmToday() {
   const trip = state.activeTrip;
   const active = trip && (trip.startedAt || 0) >= startOfLocalDay() ? (trip.distanceM || 0) : 0;
-  return (state.kmTodayBase || 0) + active;
+  return (state.kmTodayBase || 0) + active + freeTodayM();
 }
 
-function renderGoalRail() {
-  if (!el.goalRail) return;
-  const goalKm = Number(state.settings.dailyGoalKm) || 0;
-  if (goalKm <= 0) {
-    el.goalRail.classList.add('hidden');
-    return;
-  }
-  el.goalRail.classList.remove('hidden');
-  const km = kmToday();
-  const pct = clamp((km / 1000 / goalKm) * 100, 0, 100);
-  el.goalFill.style.width = `${pct.toFixed(1)}%`;
-  el.goalValue.textContent = `${Math.round(pct)}%`;
-  el.goalKm.textContent = `${fmt1(km / 1000)}/${goalKm} km`;
-  el.goalRail.setAttribute('aria-label', `Meta diária: ${Math.round(pct)}% de ${goalKm} km`);
-  el.goalRail.title = `Meta diária: ${fmt1(km / 1000)} de ${goalKm} km (${Math.round(pct)}%)`;
+// Aparece com trajeto em andamento (inclusive no semáforo) ou andando sem trajeto; parado sem trajeto, some.
+function renderKmToday() {
+  const show = state.activeTrip?.status === 'active' || Date.now() - state.lastMovingAt < STOP_TOLERANCE_MS;
+  el.kmPill.classList.toggle('hidden', !show);
+  if (!show) return;
+  // Verde: faltam 10% ou menos até o destino.
+  const frac = state.activeTrip?.progressFrac;
+  el.kmPill.classList.toggle('is-arriving', Number.isFinite(frac) && frac >= 0.9);
+  const text = fmt1(kmToday() / 1000);
+  if (el.kmValue.textContent !== text) el.kmValue.textContent = text;
 }
 
 /* ---------- Câmera e transmissão ---------- */
@@ -1879,7 +1914,7 @@ let camFlipTimer = null;
 
 function startCamFlipTimer() {
   stopCamFlipTimer();
-  camFlipTimer = setInterval(() => flipBroadcastCamera(), CAM_FLIP_MS);
+  camFlipTimer = setInterval(() => { if (!photoBusy) flipBroadcastCamera(); }, CAM_FLIP_MS);
 }
 
 function stopCamFlipTimer() {
@@ -1892,7 +1927,7 @@ async function flipBroadcastCamera() {
 }
 
 // Troca a faixa de vídeo da câmera na transmissão (mesma conexão). Usada pelo timer, pelo botão e ao cair a câmera.
-async function swapBroadcastTrack(next) {
+async function swapBroadcastTrack(next, { quiet = false } = {}) {
   const whip = state.whip;
   if (whip.phase !== 'live' || !whip.pc || !state.camStream || whip.paused) return;
   if (whip.source !== 'camera' && whip.source !== 'hud') return;
@@ -1930,7 +1965,7 @@ async function swapBroadcastTrack(next) {
     if (whip.trackEndHandler) newTrack.addEventListener('ended', whip.trackEndHandler, { once: true });
   }
   if (el.camStatus) el.camStatus.textContent = `Câmera ligada (${next === 'user' ? 'frente' : 'traseira'})`;
-  showToast(`Câmera trocada: ${next === 'user' ? 'frontal' : 'traseira'}`, 2200);
+  if (!quiet) showToast(`Câmera trocada: ${next === 'user' ? 'frontal' : 'traseira'}`, 2200);
 }
 
 async function stopWhipBroadcast(reason = '', keepStatus = false) {
@@ -2171,6 +2206,12 @@ function stopDestVoice(clearHint = false) {
   }
   setDestVoiceUI(false);
   if (clearHint) setDestVoiceHint('');
+  resumeVoiceAfterDictation();
+}
+
+// O ditado do destino usa o microfone sozinho; ao terminar, os comandos de voz voltam.
+function resumeVoiceAfterDictation() {
+  setTimeout(() => ensureVoiceRecognition(), 500);
 }
 
 function destVoiceErrorText(code) {
@@ -2203,6 +2244,7 @@ function startDestVoice() {
   }
   try { el.destInput.blur(); } catch { /* ignore */ }
   stopDestVoice();
+  stopVoiceRecognition({ keepActive: true });
   let rec;
   try {
     rec = new SR();
@@ -2269,6 +2311,7 @@ function startDestVoice() {
     if (destVoice.rec !== rec) return;
     destVoice.rec = null;
     destVoice.active = false;
+    resumeVoiceAfterDictation();
     setDestVoiceUI(false);
     if (el.destVoiceHint?.textContent.startsWith('Ouvindo')) setDestVoiceHint('');
     // Terminou sem ouvir nada: a tela de escuta oferece tentar de novo.
@@ -2285,6 +2328,7 @@ function startDestVoice() {
   } catch (err) {
     destVoice.rec = null;
     destVoice.active = false;
+    resumeVoiceAfterDictation();
     setDestVoiceUI(false);
     const msg = err?.name === 'NotAllowedError'
       ? 'Permissão de microfone negada para o ditado.'
@@ -2370,13 +2414,13 @@ function closeVoiceMenu({ restoreFocus = false, keepMode = false } = {}) {
     voiceCmd.menuTimer = null;
   }
   if (!voiceMenuOpen()) {
-    if (!keepMode) voiceCmd.mode = 'wake';
+    if (!keepMode) setVoiceMode('wake');
     return;
   }
   el.voiceMenuModal.classList.add('hidden');
   if (!stageDecisionModalOpen() && !destVoiceModalOpen()) document.body.classList.remove('voice-modal-open');
   setVoiceMenuTranscript('');
-  if (!keepMode) voiceCmd.mode = 'wake';
+  if (!keepMode) setVoiceMode('wake');
   if (restoreFocus) {
     setTimeout(() => { try { el.voiceMenuCloseBtn?.focus({ preventScroll: true }); } catch { /* ignore */ } }, 30);
   }
@@ -2419,11 +2463,67 @@ function stopVoiceRecognition({ keepActive = false } = {}) {
   if (!keepActive) voiceCmd.active = false;
 }
 
+function denyVoiceCommands() {
+  voiceCmd.active = false;
+  voiceCmd.rec = null;
+  closeVoiceMenu({ restoreFocus: false });
+  showToast('Permissão de microfone negada para comandos de voz.', 4200, 'alert');
+}
+
+function onVoiceTranscript(finalText, interim = '') {
+  if (Date.now() < voiceCmd.suppressUntil) return;
+  const shown = `${finalText} ${interim}`.trim();
+  if (shown && voiceMenuOpen() && voiceCmd.mode !== 'wake') setVoiceMenuTranscript(shown);
+  if (finalText) {
+    voiceCmd.lastText = finalText;
+    if (voiceMenuOpen()) resetVoiceMenuAutoClose();
+    handleVoiceFinalText(finalText);
+  }
+}
+
+// A lista fechada de palavras vale em tudo, menos na descrição do ponto, que é fala livre.
+function setVoiceMode(mode) {
+  voiceCmd.mode = mode;
+  voiceCmd.rec?.setFree?.(mode === 'point');
+}
+
+function startOfflineRecognition() {
+  const rec = listenOffline({
+    free: voiceCmd.mode === 'point',
+    // Enquanto o app fala, o microfone é ignorado: senão a própria voz vira comando.
+    isMuted: () => Date.now() < voiceCmd.suppressUntil || Boolean(window.speechSynthesis?.speaking),
+    onText: (text, isFinal) => {
+      if (voiceCmd.rec !== rec) return;
+      if (isFinal) onVoiceTranscript(text);
+      else onVoiceTranscript('', text);
+    },
+    onError: (code) => {
+      if (voiceCmd.rec !== rec) return;
+      if (code === 'not-allowed') {
+        denyVoiceCommands();
+        return;
+      }
+      voiceCmd.rec = null;
+      clearTimeout(voiceCmd.timer);
+      voiceCmd.timer = setTimeout(() => {
+        voiceCmd.timer = null;
+        ensureVoiceRecognition();
+      }, 3000);
+    },
+  });
+  voiceCmd.rec = rec;
+}
+
 function ensureVoiceRecognition() {
   if (!voiceCmd.active || voiceCmd.rec || document.hidden) return;
+  if (destVoice.active) return;
+  if (offlineVoiceStatus() === 'ready') {
+    startOfflineRecognition();
+    return;
+  }
+  // Reserva: voz do navegador, que depende de internet. Só durante o trajeto.
   const trip = state.activeTrip;
   if (!trip || trip.status === 'finished') return;
-  if (destVoice.active) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
   let rec;
@@ -2442,7 +2542,6 @@ function ensureVoiceRecognition() {
 
   rec.onresult = (event) => {
     if (voiceCmd.rec !== rec) return;
-    if (Date.now() < voiceCmd.suppressUntil) return;
     let finalText = '';
     let interim = '';
     for (let i = event.resultIndex || 0; i < event.results.length; i++) {
@@ -2452,23 +2551,14 @@ function ensureVoiceRecognition() {
       if (result.isFinal) finalText += `${text} `;
       else interim += `${text} `;
     }
-    const shown = `${finalText}${interim}`.trim();
-    if (shown && voiceMenuOpen() && voiceCmd.mode !== 'wake') setVoiceMenuTranscript(shown);
-    if (finalText.trim()) {
-      voiceCmd.lastText = finalText.trim();
-      if (voiceMenuOpen()) resetVoiceMenuAutoClose();
-      handleVoiceFinalText(finalText.trim());
-    }
+    onVoiceTranscript(finalText.trim(), interim.trim());
   };
 
   rec.onerror = (event) => {
     if (voiceCmd.rec !== rec) return;
     const code = event?.error || '';
     if (code === 'not-allowed' || code === 'service-not-allowed') {
-      voiceCmd.active = false;
-      voiceCmd.rec = null;
-      closeVoiceMenu({ restoreFocus: false });
-      showToast('Permissão de microfone negada para comandos de voz.', 4200, 'alert');
+      denyVoiceCommands();
       return;
     }
     if (code === 'no-speech' || code === 'aborted') return;
@@ -2505,13 +2595,49 @@ function ensureVoiceRecognition() {
   }
 }
 
+function renderVoiceEngineInfo() {
+  const text = {
+    idle: 'Voz sem internet: o pacote (31 MB) é baixado uma vez, na primeira vez que os comandos forem usados.',
+    loading: 'Voz sem internet: preparando… Na primeira vez baixa 31 MB.',
+    ready: 'Voz sem internet: pronta neste aparelho.',
+    error: 'Voz sem internet: não foi possível baixar ou abrir o pacote. O app tenta de novo quando houver internet.',
+  };
+  el.voiceEngineInfo.textContent = offlineVoiceSupported()
+    ? text[offlineVoiceStatus()]
+    : 'Este navegador não roda a voz sem internet; os comandos usam a voz do navegador.';
+}
+
+onOfflineVoiceStatus((status) => {
+  renderVoiceEngineInfo();
+  if (status !== 'ready' || !voiceCmd.active) return;
+  // Motor pronto: troca a voz do navegador pela offline.
+  stopVoiceRecognition({ keepActive: true });
+  ensureVoiceRecognition();
+});
+
+// Fora do trajeto só escuta se o microfone já foi liberado; quem pede a permissão é o início do trajeto ou o ajuste.
+async function startIdleVoice({ askPermission = false } = {}) {
+  if (!state.settings.voiceCommands || voiceCmd.active || !offlineVoiceSupported()) return;
+  if (!askPermission) {
+    try {
+      const permission = await navigator.permissions.query({ name: 'microphone' });
+      if (permission.state !== 'granted') return;
+    } catch {
+      return;
+    }
+  }
+  startVoiceCommands();
+}
+
 function startVoiceCommands() {
+  if (!state.settings.voiceCommands) return;
+  loadOfflineVoice();
   if (voiceCmd.active) {
     ensureVoiceRecognition();
     return;
   }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
+  if (!SR && !offlineVoiceSupported()) {
     if (!voiceCmd.warnedUnsupported) {
       voiceCmd.warnedUnsupported = true;
       showToast('Comandos de voz não disponíveis neste navegador', 3600);
@@ -2520,15 +2646,15 @@ function startVoiceCommands() {
   }
   if (destVoice.active) stopDestVoice(true);
   voiceCmd.active = true;
-  voiceCmd.mode = 'wake';
+  setVoiceMode('wake');
   ensureVoiceRecognition();
-  showToast('Comandos de voz ativos: diga "MENU"', 3200);
+  if (state.activeTrip) showToast('Comandos de voz ativos: diga "MENU" ou "FOTO"', 3200);
 }
 
 function stopVoiceCommands() {
   stopVoiceRecognition({ keepActive: false });
   closeVoiceMenu({ restoreFocus: false });
-  voiceCmd.mode = 'wake';
+  setVoiceMode('wake');
   setVoiceMenuTranscript('');
 }
 
@@ -2540,14 +2666,14 @@ function openVoiceMenu({ announce = true } = {}) {
   }
   if (destVoice.active) stopDestVoice(true);
   if (!voiceCmd.active) startVoiceCommands();
-  voiceCmd.mode = 'menu';
+  setVoiceMode('menu');
   if (el.voiceMenuModal) {
     el.voiceMenuModal.classList.remove('hidden');
     document.body.classList.add('voice-modal-open');
   }
   updateVoiceMenuUI();
   setVoiceMenuTranscript(voiceCmd.lastText);
-  setVoiceMenuStatus('Ouvindo… diga parar, pausar, vídeo ou ponto.');
+  setVoiceMenuStatus('Ouvindo… diga parar, pausar, vídeo, ponto ou foto.');
   resetVoiceMenuAutoClose(30000);
   ensureVoiceRecognition();
   if (announce) voiceSay('Menu aberto.');
@@ -2555,7 +2681,7 @@ function openVoiceMenu({ announce = true } = {}) {
 
 function askVoiceEndConfirm() {
   if (!state.activeTrip) return;
-  voiceCmd.mode = 'confirm';
+  setVoiceMode('confirm');
   setVoiceMenuStatus('Confirma parar o trajeto? Diga confirmar ou cancelar.');
   setVoiceMenuTranscript(voiceCmd.lastText || 'parar');
   resetVoiceMenuAutoClose(25000);
@@ -2571,7 +2697,7 @@ function enterVoicePointMode() {
     resetVoiceMenuAutoClose();
     return;
   }
-  voiceCmd.mode = 'point';
+  setVoiceMode('point');
   setVoiceMenuTranscript('');
   setVoiceMenuStatus('Diga o que é esse ponto.');
   resetVoiceMenuAutoClose(25000);
@@ -2641,9 +2767,7 @@ async function voiceToggleVideo() {
       voiceSay('Não consegui iniciar o vídeo.');
     }
   }
-  setTimeout(() => {
-    if (voiceCmd.active && state.activeTrip && !document.hidden) ensureVoiceRecognition();
-  }, 700);
+  setTimeout(() => ensureVoiceRecognition(), 700);
 }
 
 async function voicePointDescription(raw) {
@@ -2651,17 +2775,16 @@ async function voicePointDescription(raw) {
   const norm = normalizeVoiceText(desc);
   if (!norm) return;
   if (/^(cancelar|fechar|sair|voltar)$/.test(norm)) {
-    voiceCmd.mode = 'menu';
+    setVoiceMode('menu');
     setVoiceMenuStatus('Cancelado. Diga parar, pausar, vídeo ou ponto.');
     setVoiceMenuTranscript('');
     resetVoiceMenuAutoClose();
     voiceSay('Cancelado.');
     return;
   }
-  voiceCmd.mode = 'wake';
+  setVoiceMode('wake');
   await markPoint(desc);
   closeVoiceMenu({ restoreFocus: false });
-  voiceCmd.mode = 'wake';
   setVoiceMenuTranscript('');
   ensureVoiceRecognition();
 }
@@ -2712,7 +2835,7 @@ async function handleVoiceConfirm(norm) {
     return;
   }
   if (/\b(cancelar|nao|voltar|nada|espera|aguarde)\b/.test(norm)) {
-    voiceCmd.mode = 'menu';
+    setVoiceMode('menu');
     setVoiceMenuStatus('Cancelado. Diga parar, pausar, vídeo ou ponto.');
     setVoiceMenuTranscript('');
     resetVoiceMenuAutoClose();
@@ -2732,10 +2855,19 @@ async function handleVoiceConfirm(norm) {
   voiceSay('Confirma parar o trajeto?');
 }
 
+// FOTO vale em qualquer momento. Na descrição do ponto, só se for a fala inteira ("foto da ponte" é descrição).
+function isPhotoCommand(norm) {
+  return voiceCmd.mode === 'point' ? /^(tirar )?fotos?$/.test(norm) : /\bfotos?\b/.test(norm);
+}
+
 function handleVoiceFinalText(raw) {
-  if (voiceCommandsBlocked()) return;
   const norm = normalizeVoiceText(raw);
   if (!norm) return;
+  if (isPhotoCommand(norm)) {
+    takePhotos();
+    return;
+  }
+  if (voiceCommandsBlocked()) return;
   const trip = state.activeTrip;
   if (!trip || trip.status === 'finished') {
     closeVoiceMenu({ restoreFocus: false });
@@ -2758,6 +2890,129 @@ function handleVoiceFinalText(raw) {
   const rest = norm.replace(/^.*?\bmenu\b/, '').trim();
   if (rest) handleVoiceMenuCommand(rest).catch(() => {});
   else voiceSay('Menu aberto.');
+}
+
+/* ---------- Comando FOTO: traseira e frontal, sem parar o velocímetro ---------- */
+
+const PHOTO_FIX_MAX_AGE_MS = 30000;
+const PHOTO_LABEL = { environment: 'Traseira', user: 'Frontal' };
+let photoBusy = false;
+let photoFxTimer = null;
+let photoFxUrls = [];
+
+function recentFix() {
+  const { lastSeenFix, lastSeenAt } = state.speed;
+  return lastSeenFix && Date.now() - lastSeenAt <= PHOTO_FIX_MAX_AGE_MS ? lastSeenFix : null;
+}
+
+function releasePhotoFx() {
+  photoFxUrls.forEach((url) => URL.revokeObjectURL(url));
+  photoFxUrls = [];
+}
+
+function startPhotoFx() {
+  clearTimeout(photoFxTimer);
+  releasePhotoFx();
+  el.photoFx.querySelectorAll('.photo-slot').forEach((slot) => {
+    slot.classList.remove('is-done', 'is-failed');
+    slot.querySelector('img').removeAttribute('src');
+  });
+  el.photoStatus.textContent = 'Tirando foto…';
+  el.photoFx.classList.add('is-on');
+}
+
+// Só opacidade e transformação: a animação roda na placa de vídeo e não atrasa a leitura do GPS.
+function showPhotoShot(facing, thumb) {
+  const slot = el.photoFx.querySelector(`[data-facing="${facing}"]`);
+  const url = URL.createObjectURL(thumb);
+  photoFxUrls.push(url);
+  slot.querySelector('img').src = url;
+  slot.classList.add('is-done');
+  el.photoFlash.animate([{ opacity: 0.35 }, { opacity: 0 }], { duration: 320, easing: 'ease-out' });
+  vibrate(25);
+}
+
+function endPhotoFx(text) {
+  el.photoStatus.textContent = text;
+  photoFxTimer = setTimeout(() => {
+    el.photoFx.classList.remove('is-on');
+    photoFxTimer = setTimeout(releasePhotoFx, 400);
+  }, 2600);
+}
+
+async function takePhotos() {
+  if (photoBusy) return;
+  photoBusy = true;
+  const shotId = uuid();
+  const trip = state.activeTrip;
+  const spot = recentFix();
+  const kmh = Math.round(state.speed.smoothed);
+  let saved = 0;
+  let located = false;
+  let failure = null;
+  startPhotoFx();
+
+  const shoot = async (facing, capture) => {
+    try {
+      const shot = await capture();
+      const fix = spot || recentFix();
+      const photo = {
+        id: uuid(), shotId, t: Date.now(), facing, ...shot,
+        lat: fix?.lat ?? null, lon: fix?.lon ?? null, acc: fix?.acc ?? null, kmh,
+        tripId: trip?.id ?? null, tripName: trip?.name ?? null,
+      };
+      await addPhoto(photo);
+      saved += 1;
+      located ||= Boolean(fix);
+      showPhotoShot(facing, shot.thumb);
+      if (trip && state.activeTrip === trip) {
+        recordEvent(trip, 'photo', { photoId: photo.id, facing, lat: photo.lat, lon: photo.lon });
+      }
+    } catch (err) {
+      failure = err;
+      el.photoFx.querySelector(`[data-facing="${facing}"]`).classList.add('is-failed');
+    }
+  };
+
+  const previewOpen = Boolean(state.camStream) && !isTransmitting();
+  const first = state.camStream ? state.camFacing : 'environment';
+  const second = first === 'environment' ? 'user' : 'environment';
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Câmera indisponível');
+    if (state.camStream) await shoot(first, () => grabFrame(state.camStream));
+    else await shoot(first, () => capturePhoto(first));
+
+    if (isTransmitting() && state.camStream) {
+      // No ar: usa a troca de câmera da transmissão, que não derruba a conexão, e volta para a câmera de antes.
+      await shoot(second, async () => {
+        await swapBroadcastTrack(second, { quiet: true });
+        if (state.camFacing !== second) throw new Error('A transmissão está usando a câmera');
+        return grabFrame(state.camStream, SETTLE_MS);
+      });
+      if (state.camFacing === second) await swapBroadcastTrack(first, { quiet: true });
+    } else {
+      if (previewOpen) stopCamera();
+      await shoot(second, () => capturePhoto(second));
+      if (previewOpen && !el.camWindow.classList.contains('hidden')) await startCamera();
+    }
+  } catch (err) {
+    failure = err;
+  } finally {
+    photoBusy = false;
+  }
+
+  if (saved) {
+    // Pede ao navegador para não apagar as fotos quando o celular ficar sem espaço.
+    navigator.storage?.persist?.().catch(() => {});
+    const text = `${saved === 1 ? '1 foto salva' : `${saved} fotos salvas`}${located ? '' : ' · sem GPS'}`;
+    endPhotoFx(text);
+    voiceSay(located ? 'Foto salva.' : 'Foto salva sem localização.', { interrupt: false });
+    if (trip && state.activeTrip === trip) flushBuffer(trip).then(() => requestSync(false));
+  } else {
+    const text = failure?.name === 'NotAllowedError' ? 'Permita a câmera para tirar fotos' : 'Não consegui tirar a foto';
+    endPhotoFx(text);
+    voiceSay(text, { interrupt: false });
+  }
 }
 
 function setDestVoiceStatus(text = '', { spinner = false } = {}) {
@@ -3353,6 +3608,8 @@ function renderCityPill() {
 
 function renderTripHUD() {
   const trip = state.activeTrip;
+  // Na tela cheia este quadro está escondido; é redesenhado ao sair dela.
+  if (state.focusMode) return;
   if (!trip) {
     updateStageCountdown(null);
     el.tripStrip.classList.add('hidden');
@@ -3849,6 +4106,8 @@ function onPosition(pos) {
     t,
     heading: Number.isFinite(c.heading) && c.heading >= 0 && c.heading <= 360 ? c.heading : null,
   };
+  state.speed.lastSeenFix = fix;
+  state.speed.lastSeenAt = Date.now();
 
   const prev = state.speed.lastFix;
   let dt = 0;
@@ -3916,14 +4175,18 @@ function onPosition(pos) {
     }
     if (document.hidden) updateBackgroundSnapshot(trip, stageFix);
   }
+  // Hodômetro: não depende da tela nem do intervalo entre leituras (travada, túnel, app em segundo plano).
+  // Sem trajeto em andamento também conta, no total do dia; ali exige velocidade maior, para o GPS não somar com o carro parado.
+  const recording = trip?.status === 'active';
+  const step = odometerStep(state.odoAnchor, fix, {
+    kmh, maxAccuracy: ACCEPT_ACCURACY, minKmh: recording ? undefined : MOVE_KMH,
+  });
+  state.odoAnchor = step.anchor;
+  if (recording) trip.distanceM += step.addM;
+  else if (step.addM) addFreeDistance(step.addM);
+  if (kmh >= MOVE_KMH) state.lastMovingAt = Date.now();
   if (trip && trip.status === 'active' && prev && dt > 0.2 && dt < 30) {
     const accepted = acc <= ACCEPT_ACCURACY;
-    const d = haversine(prev, fix);
-    if (accepted && d < 250) {
-      const stepSpeed = d / dt;
-      const minStep = Math.max(0.8, acc * 0.12);
-      if (stepSpeed < 90 && stepSpeed > 0.3 && d > minStep) trip.distanceM += d;
-    }
     if (trip.distanceM >= randomNextAtM) {
       rotateRandomScenario();
       // A cada 5 km o app entra em tela cheia sozinho, se ainda não estiver nela.
@@ -3958,7 +4221,7 @@ function onPosition(pos) {
     drawSpark();
     drawRoute();
   }
-  if (trip) renderGoalRail();
+  renderKmToday();
 
   state.speed.lastFix = fix;
 }
@@ -3994,11 +4257,20 @@ function startWatch() {
     showToast('Este navegador não suporta geolocalização');
     return;
   }
+  state.watchStartedAt = Date.now();
   state.watchId = navigator.geolocation.watchPosition(onPosition, onGeoError, {
     enableHighAccuracy: true,
     maximumAge: 0,
     timeout: 12000,
   });
+}
+
+// O Android às vezes para de entregar posições (troca de tela, economia de bateria) sem avisar: religa o GPS.
+function reviveWatch(silentMs) {
+  if (document.hidden || state.watchId == null || state.geoBlocked) return;
+  if (Date.now() - Math.max(state.speed.lastSeenAt, state.watchStartedAt) < silentMs) return;
+  stopWatch();
+  startWatch();
 }
 
 function retryGeolocation() {
@@ -4100,6 +4372,8 @@ function enterFocusMode() {
   if (!el.historyPanel.classList.contains('hidden')) hideHistoryPanel();
   if (!el.camWindow.classList.contains('hidden')) closeCamWindow();
   el.fullscreenBtn?.setAttribute('aria-pressed', 'true');
+  // Sem isto a tela apagava na tela cheia sem trajeto, e o GPS parava junto.
+  acquireWakeLock();
 }
 
 function exitFocusMode() {
@@ -4108,6 +4382,8 @@ function exitFocusMode() {
   document.body.classList.remove('focus-mode');
   syncScenarioBg();
   el.fullscreenBtn?.setAttribute('aria-pressed', 'false');
+  renderTripHUD();
+  if (state.activeTrip?.status !== 'active') releaseWakeLock();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
 
@@ -4122,6 +4398,7 @@ async function acquireWakeLock() {
 }
 
 function releaseWakeLock() {
+  if (state.focusMode) return;
   if (state.wakeLock) {
     try { state.wakeLock.release(); } catch { /* ignore */ }
     state.wakeLock = null;
@@ -4211,6 +4488,7 @@ async function startTrip({ withVideo = false, noDest = false } = {}) {
     state.currentCity = null;
     state.overspeed = false;
     state.speed.lastFix = null;
+    state.odoAnchor = null;
     state.summaryData = null;
 
     await putTrip(stripRuntime(trip));
@@ -4284,6 +4562,7 @@ async function finalizePausedTrip(trip, now, reasonText = '') {
   trip.resumeAt = 0;
   trip.status = 'paused';
   state.speed.lastFix = null;
+  state.odoAnchor = null;
   syncStageTotals(trip);
   recordEvent(trip, 'trip_paused', { elapsedMs: elapsed });
   releaseWakeLock();
@@ -4320,6 +4599,7 @@ async function resumeTrip() {
   trip.elapsedMs = trip.activeMs || 0;
   trip.resumeAt = now;
   state.speed.lastFix = null;
+  state.odoAnchor = null;
   syncStageTotals(trip);
   recordEvent(trip, 'trip_resumed', { elapsedMs: trip.activeMs || 0 });
   acquireWakeLock();
@@ -4411,6 +4691,7 @@ async function finalizeFinishedTrip(trip, now) {
   computeKmTodayBase().catch(() => {});
   renderSummary();
   requestSync(false);
+  startIdleVoice();
 }
 
 async function finishTrip() {
@@ -4900,7 +5181,6 @@ function openSettingsSheet() {
   if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false, false);
   const s = state.settings;
   el.plateInput.value = s.plate || '';
-  el.dailyGoalInput.value = String(s.dailyGoalKm);
   el.dataPanelOpenCheck.checked = s.dataPanelOpen;
   el.gaugeMaxInput.value = String(s.gaugeMax);
   el.band1Input.value = String(s.colorBands.green);
@@ -4908,6 +5188,8 @@ function openSettingsSheet() {
   el.band3Input.value = String(s.colorBands.magenta);
   el.soundCheck.checked = s.sound;
   el.voiceCheck.checked = s.voice;
+  el.voiceCommandsCheck.checked = s.voiceCommands;
+  renderVoiceEngineInfo();
   el.volumeRange.value = String(Math.round(s.volume * 100));
   el.speakStepInput.value = String(s.speakStepKmh);
   el.volumeValue.textContent = `${Math.round(s.volume * 100)}%`;
@@ -4953,7 +5235,6 @@ async function saveSettings() {
   const next = {
     ...state.settings,
     plate: el.plateInput.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
-    dailyGoalKm: clamp(Number(el.dailyGoalInput.value) || 0, 0, 1000),
     dataPanelOpen: el.dataPanelOpenCheck.checked,
     gaugeMax: clamp(Number(el.gaugeMaxInput.value) || 200, 120, 400),
     colorBands: {
@@ -4963,6 +5244,7 @@ async function saveSettings() {
     },
     sound: el.soundCheck.checked,
     voice: el.voiceCheck.checked,
+    voiceCommands: el.voiceCommandsCheck.checked,
     speakStepKmh: clamp(Number(el.speakStepInput.value) || 0, 0, 100),
     volume,
     overspeedLimit: limit,
@@ -4986,7 +5268,9 @@ async function saveSettings() {
   refreshSpeedDisplay();
   updatePeakMarker();
   applyDataPanelOpen(state.settings.dataPanelOpen, false);
-  renderGoalRail();
+  if (!state.settings.voiceCommands) stopVoiceCommands();
+  else if (state.activeTrip) startVoiceCommands();
+  else startIdleVoice({ askPermission: true });
   closeConfigPanel();
   syncVehicle(true);
   showToast('Configuração salva');
@@ -5325,11 +5609,10 @@ async function refreshHistoryList() {
       }
     } catch { /* offline ou servidor fora */ }
   }
-  const chunks = await getAllChunks();
+  const chunks = await getUnsentChunks();
   const pendingByTrip = new Map();
   const blockedByTrip = new Map();
   for (const c of chunks) {
-    if (c.uploadedAt) continue;
     pendingByTrip.set(c.tripId, (pendingByTrip.get(c.tripId) || 0) + 1);
     if (c.blocked) blockedByTrip.set(c.tripId, (blockedByTrip.get(c.tripId) || 0) + 1);
   }
@@ -5358,6 +5641,8 @@ function renderHistoryList() {
   const toolbar = `<div class="history-toolbar">
     <span>${trips.length} trajeto(s)${pendingTotal ? ` · ${pendingTotal} bloco(s) aguardando envio` : ''}</span>
     <span>${state.netOnline ? 'Servidor disponível' : 'Somente dados locais'}</span>
+    <span>Hoje: ${fmt1(kmToday() / 1000)} km · sem trajeto: ${fmt1(freeTodayM() / 1000)} km</span>
+    <button class="mini-btn" type="button" data-photos-open>📸 Fotos</button>
   </div>`;
   if (!trips.length) {
     el.historyBody.innerHTML = `${toolbar}<div class="empty-state">Nenhum trajeto registrado ainda.<br>Toque no número da velocidade para iniciar o primeiro.</div>`;
@@ -5448,6 +5733,7 @@ function eventDescription(ev) {
     case 'reminder_due': return `Lembrete: ${d.label || 'aviso'}`;
     case 'speed_alert': return `Excesso de velocidade: ${d.speedKmh ?? '—'} km/h (limite ${d.limit ?? '—'})`;
     case 'mark': return `Ponto manual${d.note ? `: ${d.note}` : ''}`;
+    case 'photo': return `Foto ${d.facing === 'user' ? 'frontal' : 'traseira'}`;
     case 'stage_started': return `Trecho ${d.index ?? ''} iniciado`;
     case 'stage_ended': return `Trecho ${d.index ?? ''} encerrado${Number.isFinite(d.durationMs) ? ` · ${fmtDuration(d.durationMs)}` : ''}`;
     case 'stop_started': return `Parada ${d.index ?? ''} iniciada`;
@@ -5568,11 +5854,95 @@ function renderHistoryDetail(data) {
     </div>
     ${remLines.length ? `<div class="detail-section"><div class="detail-section-title">CHECKLIST E LEMBRETES</div>${remLines.map((l) => `<div class="field-hint">${escapeHtml(l)}</div>`).join('')}</div>` : ''}
     ${stagesSectionHtml(trip)}
+    <div id="detailPhotos" class="detail-section hidden"></div>
     <div class="detail-section">
       <div class="detail-section-title">LINHA DO TEMPO</div>
       <div class="timeline">${timeline}</div>
     </div>
   </div>`;
+  fillDetailPhotos(trip.id).catch(() => {});
+}
+
+/* ---------- Fotos: galeria e fotos do trajeto ---------- */
+
+let galleryUrls = [];
+
+function photoCardsHtml(photos) {
+  galleryUrls.forEach((url) => URL.revokeObjectURL(url));
+  galleryUrls = [];
+  return `<div class="photo-grid">${photos.map((p) => {
+    const url = URL.createObjectURL(p.thumb);
+    galleryUrls.push(url);
+    const id = escapeHtml(p.id);
+    const place = p.lat == null
+      ? '<span>Sem localização</span>'
+      : `<a href="https://www.google.com/maps?q=${p.lat},${p.lon}" target="_blank" rel="noopener">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</a>`;
+    return `<figure class="photo-item">
+      <button type="button" data-photo-open="${id}" aria-label="Abrir foto"><img src="${url}" alt="Foto ${PHOTO_LABEL[p.facing].toLowerCase()}" loading="lazy"></button>
+      <figcaption>
+        <b>${PHOTO_LABEL[p.facing]} · ${escapeHtml(fmtDateTime(p.t))}</b>
+        <span>${escapeHtml(p.tripId ? p.tripName || 'Trajeto' : 'Sem trajeto')}</span>
+        ${place}
+        <span class="photo-item-actions">
+          <button class="mini-btn" type="button" data-photo-save="${id}">Baixar</button>
+          <button class="mini-btn danger" type="button" data-photo-delete="${id}">Excluir</button>
+        </span>
+      </figcaption>
+    </figure>`;
+  }).join('')}</div>`;
+}
+
+async function renderPhotosView() {
+  state.historyView = 'photos';
+  el.historyTitle.textContent = 'Fotos';
+  const photos = await getAllPhotos();
+  if (state.historyView !== 'photos') return;
+  el.historyBody.innerHTML = photos.length
+    ? `<div class="history-inner"><div class="history-toolbar"><span>${photos.length} foto(s), só neste aparelho</span></div>${photoCardsHtml(photos)}</div>`
+    : '<div class="history-inner"><div class="empty-state">Nenhuma foto ainda.<br>Diga FOTO ou use Foto no menu.</div></div>';
+}
+
+async function fillDetailPhotos(tripId) {
+  const photos = await getTripPhotos(tripId);
+  const box = $id('detailPhotos');
+  if (!box || state.historyTripId !== tripId) return;
+  box.classList.toggle('hidden', !photos.length);
+  box.innerHTML = photos.length ? `<div class="detail-section-title">FOTOS</div>${photoCardsHtml(photos)}` : '';
+  const map = state.detailMap;
+  if (!map) return;
+  map._photoLayer?.remove();
+  map._photoLayer = L.layerGroup(photos.filter((p) => p.lat != null).map((p) => L.circleMarker([p.lat, p.lon], {
+    radius: 7, color: '#fff', fillColor: '#ffb020', fillOpacity: 1, weight: 2,
+  }).bindPopup(`📸 ${PHOTO_LABEL[p.facing]} · ${escapeHtml(fmtShortClock(p.t))}`))).addTo(map);
+}
+
+async function handlePhotoClick(target) {
+  const btn = target.closest('[data-photo-open], [data-photo-save], [data-photo-delete]');
+  if (!btn) return false;
+  const { photoOpen, photoSave, photoDelete } = btn.dataset;
+  const photo = await getPhoto(photoOpen || photoSave || photoDelete);
+  if (!photo) return true;
+  if (photoDelete) {
+    if (!window.confirm('Excluir esta foto do aparelho?')) return true;
+    await deletePhoto(photo.id);
+    if (state.historyView === 'photos') await renderPhotosView();
+    else await fillDetailPhotos(state.historyTripId);
+  } else if (photoSave) {
+    downloadBlob(`veloff-foto-${timestampSlug(photo.t)}-${PHOTO_LABEL[photo.facing].toLowerCase()}.jpg`, photo.blob);
+  } else {
+    const url = URL.createObjectURL(photo.blob);
+    const viewer = document.createElement('dialog');
+    viewer.className = 'photo-viewer';
+    const img = new Image();
+    img.src = url;
+    img.alt = `Foto ${PHOTO_LABEL[photo.facing].toLowerCase()}. Toque para fechar`;
+    viewer.append(img);
+    viewer.addEventListener('click', () => viewer.close());
+    viewer.addEventListener('close', () => { viewer.remove(); URL.revokeObjectURL(url); });
+    document.body.append(viewer);
+    viewer.showModal();
+  }
+  return true;
 }
 
 function highlightStopReportItem(key, { scroll = false } = {}) {
@@ -5792,7 +6162,7 @@ async function deleteTripRecord(trip, remoteOnly) {
     return false;
   }
   const name = trip.name || 'Trajeto';
-  if (!window.confirm(`Excluir "${name}"? Essa ação apaga o trajeto do aparelho e do servidor.`)) return false;
+  if (!window.confirm(`Excluir "${name}"? Essa ação apaga o trajeto do aparelho e do servidor. As fotos continuam na galeria.`)) return false;
   try {
     if (navigator.onLine) {
       try { await deleteTripRemote(trip.id); } catch (err) { if (err.status !== 404) await queueTripDeletion(trip.id); }
@@ -5800,6 +6170,7 @@ async function deleteTripRecord(trip, remoteOnly) {
       await queueTripDeletion(trip.id);
     }
     if (!remoteOnly) await deleteTripLocal(trip.id);
+    await detachTripPhotos(trip.id);
     return true;
   } catch (err) {
     showToast(err.message || 'Não consegui excluir o trajeto');
@@ -6121,6 +6492,8 @@ function bindEvents() {
   el.voiceMenuPauseBtn?.addEventListener('click', () => { voicePauseAction().catch(() => {}); });
   el.voiceMenuVideoBtn?.addEventListener('click', () => { voiceToggleVideo().catch(() => {}); });
   el.voiceMenuPointBtn?.addEventListener('click', () => enterVoicePointMode());
+  el.voiceMenuPhotoBtn.addEventListener('click', () => takePhotos());
+  el.photoBtn.addEventListener('click', () => takePhotos());
   el.destVoiceRetryBtn?.addEventListener('click', () => {
     stopDestVoice(true);
     openListeningModal();
@@ -6202,7 +6575,7 @@ function bindEvents() {
   });
 
   el.historyBackBtn.addEventListener('click', () => {
-    if (state.historyView === 'detail') {
+    if (state.historyView !== 'list') {
       renderHistoryList();
       refreshHistoryList().catch(() => {});
     } else {
@@ -6212,12 +6585,19 @@ function bindEvents() {
   el.historyRefreshBtn.addEventListener('click', async () => {
     if (state.historyView === 'detail' && state.historyTripId) {
       await openHistoryDetail(state.historyTripId);
+    } else if (state.historyView === 'photos') {
+      await renderPhotosView();
     } else {
       await refreshHistoryList();
     }
     requestSync(true);
   });
   el.historyBody.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-photos-open]')) {
+      await renderPhotosView();
+      return;
+    }
+    if (await handlePhotoClick(e.target)) return;
     const deleteBtn = e.target.closest('[data-delete-trip]');
     if (deleteBtn) {
       e.preventDefault();
@@ -6291,6 +6671,7 @@ function bindEvents() {
   });
 
   const onOnline = () => {
+    if (voiceCmd.active) loadOfflineVoice();
     updateNet();
     requestSync(false);
     const trip = state.activeTrip;
@@ -6307,6 +6688,7 @@ function bindEvents() {
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
   window.addEventListener('pagehide', () => {
+    saveFreeDistance();
     if (state.whip.resourceUrl) {
       fetch(state.whip.resourceUrl, { method: 'DELETE', keepalive: true }).catch(() => {});
     }
@@ -6321,6 +6703,7 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     const trip = state.activeTrip;
     if (document.hidden) {
+      saveFreeDistance();
       if (voiceCmd.active) {
         stopVoiceRecognition({ keepActive: true });
         if (voiceMenuOpen()) closeVoiceMenu({ restoreFocus: false });
@@ -6334,7 +6717,8 @@ function bindEvents() {
       }
       return;
     }
-    if (trip && voiceCmd.active && !voiceCmd.rec) ensureVoiceRecognition();
+    ensureVoiceRecognition();
+    reviveWatch(5000);
     if (trip?.background) {
       const waitMs = 3000;
       if (state.returnReconcileTimer) clearTimeout(state.returnReconcileTimer);
@@ -6345,7 +6729,7 @@ function bindEvents() {
         }
       }, waitMs);
     }
-    if (state.activeTrip?.status === 'active') acquireWakeLock();
+    if (state.activeTrip?.status === 'active' || state.focusMode) acquireWakeLock();
     if (navigator.onLine) requestSync(false);
     if (state.historyView === 'list' && !el.historyPanel.classList.contains('hidden')) refreshHistoryList().catch(() => {});
   });
@@ -6371,7 +6755,7 @@ function bindEvents() {
       if (activeSheetId) closeSheets();
       else if (!el.dataPanel.classList.contains('hidden')) applyDataPanelOpen(false);
       else if (!el.historyPanel.classList.contains('hidden')) {
-        if (state.historyView === 'detail') {
+        if (state.historyView !== 'list') {
           renderHistoryList();
           refreshHistoryList().catch(() => {});
         } else hideHistoryPanel();
@@ -6402,6 +6786,8 @@ async function restoreActiveTrip() {
   syncStageTotals(trip);
   if (!Array.isArray(trip.firedReminders)) trip.firedReminders = {};
   if (!Array.isArray(trip.cityVisits)) trip.cityVisits = [];
+  // Próxima troca de cenário a partir do km atual; senão trocaria a cada leitura até alcançar a distância.
+  randomNextAtM = (Math.floor((trip.distanceM || 0) / RANDOM_STEP_M) + 1) * RANDOM_STEP_M;
   state.activeTrip = trip;
   state.activePoints = points;
   state.activeEvents = events;
@@ -6420,6 +6806,7 @@ async function restoreActiveTrip() {
 
 async function tick() {
   const trip = state.activeTrip;
+  reviveWatch(30000);
   if (trip) {
     processStageTick();
     if (trip.stageState === 'awaitingDecision' && document.hidden) closeStageDecisionModal();
@@ -6438,7 +6825,7 @@ async function tick() {
     state.kmTodayDay = dayKey();
     computeKmTodayBase().catch(() => {});
   }
-  if (trip) renderGoalRail();
+  renderKmToday();
   if (!el.dataPanel.classList.contains('hidden')) updateDataPanel();
   if (Date.now() - state.lastSyncStatusUpdate >= 4000) updateSyncStatus();
 }
@@ -6473,7 +6860,8 @@ async function init() {
   // Sem placa: o app não é usado até informar uma. Depois: boas-vindas (1ª vez) e guia da tela.
   const afterPlate = () => {
     if (!welcomeSeen()) {
-      setTimeout(() => showWelcome(() => { if (!tourSeen()) setTimeout(() => startTour(), 400); }), 300);
+      // As boas-vindas explicam os comandos de voz; o toque em Começar é a hora de pedir o microfone.
+      setTimeout(() => showWelcome(() => { startIdleVoice({ askPermission: true }); if (!tourSeen()) setTimeout(() => startTour(), 400); }), 300);
     } else if (!tourSeen()) {
       setTimeout(() => startTour(), 800);
     }
@@ -6488,7 +6876,6 @@ async function init() {
   updatePeakMarker();
   updateRecordUI();
   applyDataPanelOpen(state.settings.dataPanelOpen, false);
-  renderGoalRail();
   computeKmTodayBase().catch(() => {});
 
   const restored = await restoreActiveTrip().catch(() => false);
@@ -6499,6 +6886,9 @@ async function init() {
     showToast('Trajeto anterior restaurado — o registro continua', 3600);
     if (state.activeTrip?.stageState === 'awaitingDecision') ensureStageDecisionPrompt(state.activeTrip);
     startVoiceCommands();
+    if (state.activeTrip?.status === 'active') acquireWakeLock();
+  } else {
+    startIdleVoice();
   }
 
   startWatch();

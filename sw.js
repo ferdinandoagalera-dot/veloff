@@ -1,4 +1,6 @@
-const CACHE = 'veloff-v78';
+const CACHE = 'veloff-v79';
+// Motor de voz offline: cache própria, que sobrevive às atualizações do app. Trocar o nome ao trocar o arquivo.
+const VOICE_CACHE = 'veloff-voz-1';
 const PRECACHE = [
   './',
   './index.html',
@@ -13,6 +15,11 @@ const PRECACHE = [
   './js/stages.js',
   './js/api.js',
   './js/audio.js',
+  './js/odometer.js',
+  './js/photos.js',
+  './js/voice-gate.js',
+  './js/voice-offline.js',
+  './js/voice-worklet.js',
   './fonts/oswald-700-latin.woff2',
   './fonts/rokkitt-700-latin.woff2',
   './fonts/graduate-400-latin.woff2',
@@ -43,7 +50,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE && key !== VOICE_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -63,6 +70,20 @@ self.addEventListener('fetch', (event) => {
   if (/(^|\/)admin(\.html|\.js)?\/?$/.test(url.pathname)) return;
   // Site institucional: sempre da rede e fora da cache do app (o atalho do app abre direto no velocímetro).
   if (/(^|\/)site(\/|$)/.test(url.pathname)) return;
+
+  if (url.pathname.includes('/vendor/vosk/')) {
+    // O modelo (31 MB) já fica no IndexedDB do motor de voz: não duplicar na cache.
+    if (!url.pathname.endsWith('.js')) return;
+    event.respondWith((async () => {
+      const cache = await caches.open(VOICE_CACHE);
+      const cached = await cache.match(req);
+      if (cached) return cached;
+      const res = await fetch(req);
+      if (res.ok) await cache.put(req, res.clone());
+      return res;
+    })());
+    return;
+  }
 
   // Rede primeiro, mas se o servidor local demorar (ex.: app em segundo plano no celular)
   // responde na hora com a cache e atualiza em segundo plano.

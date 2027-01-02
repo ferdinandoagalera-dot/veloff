@@ -121,11 +121,52 @@ export async function getTripData(tripId) {
   return { points, events };
 }
 
+// Blocos ainda não enviados, em memória e sem o texto: o estado do envio é consultado a cada poucos segundos
+// e ler todos os blocos do banco travava a tela com histórico grande.
+let unsentPromise = null;
+
+function unsentEntry({ id, tripId, blocked, error, createdAt, order }) {
+  return { id, tripId, blocked: Boolean(blocked), error: error || null, createdAt, order };
+}
+
+function unsentMap() {
+  unsentPromise ||= (async () => {
+    const db = await openDb();
+    const map = new Map();
+    await new Promise((resolve, reject) => {
+      const req = db.transaction('chunks', 'readonly').objectStore('chunks').openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return resolve();
+        if (!cursor.value.uploadedAt) map.set(cursor.value.id, unsentEntry(cursor.value));
+        cursor.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    return map;
+  })().catch((err) => {
+    unsentPromise = null;
+    throw err;
+  });
+  return unsentPromise;
+}
+
+async function trackUnsent(chunk) {
+  const map = await unsentMap();
+  if (chunk.uploadedAt) map.delete(chunk.id);
+  else map.set(chunk.id, unsentEntry(chunk));
+}
+
+export async function getUnsentChunks() {
+  return [...(await unsentMap()).values()];
+}
+
 export async function putChunk(chunk) {
   const db = await openDb();
   const tx = db.transaction('chunks', 'readwrite');
   tx.objectStore('chunks').put(chunk);
   await done(tx);
+  await trackUnsent(chunk);
 }
 
 export async function updateChunk(id, patch) {
@@ -140,19 +181,21 @@ export async function updateChunk(id, patch) {
   const next = { ...current, ...patch };
   store.put(next);
   await done(tx);
+  await trackUnsent(next);
   return next;
 }
 
-export async function getAllChunks() {
+export async function getChunk(id) {
   const db = await openDb();
   const tx = db.transaction('chunks', 'readonly');
-  const rows = await request(tx.objectStore('chunks').getAll());
-  return rows.sort((a, b) => (a.createdAt - b.createdAt) || (a.order - b.order));
+  return (await request(tx.objectStore('chunks').get(id))) || null;
 }
 
+// Só os identificadores, na ordem de envio; o texto é lido bloco a bloco com getChunk.
 export async function getPendingChunks() {
-  const all = await getAllChunks();
-  return all.filter((c) => !c.uploadedAt && !c.blocked);
+  return (await getUnsentChunks())
+    .filter((c) => !c.blocked)
+    .sort((a, b) => (a.createdAt - b.createdAt) || (a.order - b.order));
 }
 
 export async function getChunksByTrip(tripId) {
@@ -180,6 +223,8 @@ export async function deleteTripLocal(tripId) {
   for (const key of eKeys) events.delete(key);
   for (const key of cKeys) chunks.delete(key);
   await done(tx);
+  const unsent = await unsentMap();
+  for (const key of cKeys) unsent.delete(key);
   await removeTripDir(tripId);
 }
 
