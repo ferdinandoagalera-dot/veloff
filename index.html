@@ -106,6 +106,7 @@
       <label class="check-row"><input id="voiceCheck" type="checkbox"><span>Voz falada em português</span></label>
       <label class="check-row"><input id="voiceCommandsCheck" type="checkbox"><span>Comandos de voz: FOTO a qualquer momento e MENU no trajeto</span></label>
       <div id="voiceEngineInfo" class="field-hint"></div>
+      <div class="voice-load hidden" data-voice-load><span></span><progress max="100" aria-label="Atualização da voz"></progress></div>
       <label class="field compact">
         <span>Volume <b id="volumeValue">80%</b></span>
         <input id="volumeRange" type="range" min="0" max="100" step="5" value="80">
@@ -771,6 +772,7 @@
   </div>
   <div class="voice-train-top">
     <div id="voiceTrainStatus" class="voice-train-status" role="status" aria-live="polite"></div>
+    <div class="voice-load hidden" data-voice-load><span></span><progress max="100" aria-label="Atualização da voz"></progress></div>
     <div id="voiceTrainHeard" class="voice-train-heard" aria-live="polite"></div>
     <div class="voice-train-progress"><span id="voiceTrainCount"></span><button id="voiceTrainResetBtn" class="mini-btn" type="button">Recomeçar</button></div>
     <button id="voiceTrainEnableBtn" class="btn btn-primary hidden" type="button">Ligar comandos de voz</button>
@@ -803,6 +805,7 @@
 <div id="statusLeads" class="status-leads" role="status" aria-label="Estado do sistema: GPS, internet, envio e transmissão">
   <button id="gpsStatusBtn" class="func-btn func-gps gps-idle" type="button" title="Estado do GPS — toque para detalhes" aria-label="Estado do GPS"><span class="func-ico gps-dot" aria-hidden="true"></span><span class="func-label">GPS</span></button>
   <button id="syncPill" class="sync-dot" type="button" aria-label="Internet" title="Internet: toque para detalhes"><span class="sync-dot-ico" aria-hidden="true"><svg class="wifi-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.6a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg><svg class="wifi-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.6a10 10 0 0 1 13 0M9 16.2a5 5 0 0 1 6 0M3 3l18 18"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg></span></button>
+  <button id="micPill" class="sync-dot is-red" type="button" aria-label="Voz parada: toque para ver o motivo" title="Voz parada: toque para ver o motivo"><span class="sync-dot-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5"/><path class="mic-slash" d="M3.5 3.5l17 17"/></svg></span></button>
   <span id="kmPill" class="km-pill hidden" role="img" aria-label="Quilômetros percorridos hoje" title="Quilômetros percorridos hoje"><b id="kmValue">0,0</b> km</span>
   <span id="carStatus" class="car-status car-off" role="img" aria-label="Placa" title=""> <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1.5a1.5 1.5 0 0 1-3 0V16H8v1.5a1.5 1.5 0 0 1-3 0V16H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1zm2.2 0h9.6l-1.1-3.2H8.3zM7.5 13.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4zm9 0a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"/></svg> </span>
   <button id="liveBadge" class="live-badge hidden" type="button" aria-label="Transmitindo ao vivo. Toque para ver a câmera e parar">● AO VIVO</button>

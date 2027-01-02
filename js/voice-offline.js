@@ -4,7 +4,7 @@ import { VOICE_WORDS } from './voice-words.js';
 
 // Reconhecimento de voz dentro do aparelho (Vosk em WebAssembly, num worker). Nenhum áudio sai do celular.
 // O modelo (31 MB) é baixado uma vez; o próprio worker o guarda no IndexedDB.
-const WORKER_URL = new URL('../vendor/vosk/vosk-worker.js', import.meta.url).href;
+const WORKER_URL = new URL('./voice-worker.js', import.meta.url).href;
 const MODEL_URL = new URL('../vendor/vosk/vosk-model-small-pt-0.3.bin', import.meta.url).href;
 const WORKLET_URL = new URL('./voice-worklet.js', import.meta.url).href;
 
@@ -19,6 +19,7 @@ const MAX_QUEUE = 40;
 let worker = null;
 let loading = null;
 let status = 'idle';
+let progress = null;
 let session = null;
 const statusListeners = new Set();
 
@@ -29,6 +30,11 @@ function setStatus(next) {
 
 export function offlineVoiceStatus() {
   return status;
+}
+
+// Parte do pacote já baixada, de 0 a 1. null quando não há download: o pacote já está no aparelho.
+export function offlineVoiceProgress() {
+  return progress;
 }
 
 export function onOfflineVoiceStatus(fn) {
@@ -44,6 +50,7 @@ export function offlineVoiceSupported() {
 export function loadOfflineVoice() {
   if (!offlineVoiceSupported()) return Promise.resolve(false);
   if (loading) return loading;
+  progress = null;
   setStatus('loading');
   loading = new Promise((resolve) => {
     const w = new Worker(WORKER_URL);
@@ -59,7 +66,10 @@ export function loadOfflineVoice() {
     };
     w.onerror = () => settle(false);
     w.onmessage = ({ data }) => {
-      if (data?.event === 'load') settle(data.result === true);
+      if (data?.event === 'progress') {
+        progress = data.progress;
+        setStatus('loading');
+      } else if (data?.event === 'load') settle(data.result === true);
       else if (data?.event === 'error' && !data.recognizerId) settle(false);
       else session?.handle(data);
     };
@@ -70,10 +80,11 @@ export function loadOfflineVoice() {
 }
 
 class Session {
-  constructor({ free, onText, onError, isMuted }) {
+  constructor({ free, onText, onError, onListening, isMuted }) {
     this.free = free;
     this.onText = onText;
     this.onError = onError;
+    this.onListening = onListening;
     this.isMuted = isMuted;
     this.closed = false;
     this.id = null;
@@ -93,8 +104,13 @@ class Session {
       });
       this.stream = stream;
       if (this.closed) { this.release(); return; }
-      stream.getAudioTracks()[0]?.addEventListener('ended', () => this.fail('audio-capture'));
+      const track = stream.getAudioTracks()[0];
+      track?.addEventListener('ended', () => this.fail('audio-capture'));
+      // O sistema silencia o microfone, por exemplo, durante uma ligação.
+      track?.addEventListener('mute', () => this.notifyListening());
+      track?.addEventListener('unmute', () => this.notifyListening());
       this.ctx = new AudioContext({ sampleRate: 16000 });
+      this.ctx.addEventListener('statechange', () => this.notifyListening());
       await this.ctx.audioWorklet.addModule(WORKLET_URL);
       if (this.closed) { this.release(); return; }
       const source = this.ctx.createMediaStreamSource(stream);
@@ -103,6 +119,7 @@ class Session {
       source.connect(node);
       node.connect(this.ctx.destination);
       this.createRecognizer();
+      this.notifyListening();
       // Sem um toque na tela o navegador pode segurar o áudio: o primeiro toque libera.
       if (this.ctx.state !== 'running') {
         const resume = () => this.ctx?.resume().catch(() => {});
@@ -112,6 +129,13 @@ class Session {
     } catch (err) {
       this.fail(err?.name === 'NotAllowedError' ? 'not-allowed' : 'audio-capture');
     }
+  }
+
+  // Só conta como ouvindo quando o áudio do microfone chega mesmo ao reconhecedor.
+  notifyListening() {
+    if (this.closed) return;
+    const track = this.stream?.getAudioTracks()[0];
+    this.onListening(Boolean(this.id) && this.ctx?.state === 'running' && track?.muted === false);
   }
 
   createRecognizer() {

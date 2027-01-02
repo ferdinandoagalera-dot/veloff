@@ -28,10 +28,15 @@ Acesso público (GitHub Pages, somente interface/PWA e transmissão): <https://f
 
 ## Comandos de voz e fotos
 
-O reconhecimento roda no aparelho, sem internet, depois de baixar o pacote de voz (31 MB) uma vez. Enquanto o pacote não está pronto, o trajeto usa a voz do navegador, que precisa de internet. O microfone só fica aberto com o app visível.
+O reconhecimento roda no aparelho, sem internet, depois de baixar o pacote de voz (31 MB) uma vez. Enquanto o pacote não está pronto, o trajeto usa a voz do navegador, que precisa de internet. O microfone só fica aberto com o app visível. O download começa nas boas-vindas, com barra de progresso.
 
 - **FOTO**: a qualquer momento, com ou sem trajeto. Fotografa com a câmera traseira e a frontal e guarda com as coordenadas.
+- **SEM DESTINO**: quando o app pede o destino. Começa o trajeto na hora, como o botão.
+- **EXPANDIR** ou **ABRIR TELA**: tela cheia, a qualquer momento.
+- **OPÇÕES** ou **AJUSTES**: abre o menu de opções, a qualquer momento.
 - **MENU**: com trajeto em andamento. Depois: parar, pausar, retomar, vídeo, ponto, foto ou fechar.
+
+O microfone do rodapé fica verde quando o app está ouvindo e vermelho quando a voz está parada; tocar nele abre a tela VOZ.
 
 Em Menu > VOZ ficam todas as palavras (`js/voice-words.js`), o que cada comando faz e um treino que marca as palavras reconhecidas. No treino nenhum comando é executado.
 

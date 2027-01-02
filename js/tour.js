@@ -10,6 +10,7 @@ export const TOUR_STEPS = [
   { sel: '#historyBtn', title: 'Trajetos', text: 'Lista os trajetos anteriores, com o resumo e o traçado de cada um.' },
   { sel: '#brightnessToggle', title: 'Brilho', text: 'O ☀ mostra ou esconde a barra de brilho da tela.' },
   { sel: '#syncPill', title: 'Internet', text: 'Verde: com internet. Vermelho: sem internet. Sem internet tudo fica salvo no celular e é enviado depois. Toque para ver os detalhes.' },
+  { sel: '#micPill', title: 'Voz', text: 'Verde: o app está ouvindo os comandos de voz. Vermelho: a voz está parada, desligada ou ainda sendo preparada. Toque para ver o motivo e a lista de palavras.' },
   { sel: '#kmPill', title: 'Quilômetros', text: 'Quantos quilômetros você percorreu hoje, com ou sem trajeto. Fica verde quando faltam 10% para chegar ao destino. Parado e sem trajeto, o número some.' },
   { sel: '#carStatus', title: 'Placa do veículo', text: 'Verde: a placa está cadastrada no sistema. Vermelho: não cadastrada. Os ajustes têm o campo da placa.' },
   { sel: '#brandMark', title: 'Emergência', text: 'Toque duas vezes na logo para transmitir ao vivo na hora, sem abrir a câmera. Se você definiu um PIN, ele será pedido.' },
@@ -17,7 +18,7 @@ export const TOUR_STEPS = [
 
 const WELCOME_KEY = 'veloff.welcome.seen';
 // Aumente quando o texto mudar: quem já usa o app vê as boas-vindas de novo, uma vez.
-const WELCOME_VERSION = '3';
+const WELCOME_VERSION = '4';
 
 // Modal de boas-vindas (primeira abertura): explica o que o sistema faz. Ao fechar, chama onDone.
 export function showWelcome(onDone) {
@@ -38,8 +39,10 @@ export function showWelcome(onDone) {
         <ul class="welcome-list">
           <li><b>Diga FOTO.</b> A qualquer momento, com ou sem trajeto, o app tira uma foto da câmera traseira e uma da frontal e guarda com o local. O velocímetro não para.</li>
           <li><b>Diga MENU.</b> Com um trajeto em andamento, abre o menu por voz. Depois diga: parar, pausar, retomar, vídeo, ponto ou foto.</li>
+          <li><b>Diga EXPANDIR ou OPÇÕES.</b> EXPANDIR coloca o velocímetro em tela cheia; OPÇÕES abre o menu do app.</li>
+          <li><b>Diga SEM DESTINO.</b> Quando o app pedir o destino, fale o lugar ou diga SEM DESTINO para começar o trajeto na hora.</li>
           <li><b>Treine a voz.</b> Em Menu, VOZ, veja todas as palavras e o que cada uma faz. Fale em qualquer ordem: a palavra reconhecida fica verde.</li>
-          <li><b>Microfone e câmera.</b> Ao tocar em Começar, o celular pede o microfone. Os comandos são ouvidos só com o app aberto na tela. O pacote de voz (31 MB) é baixado uma vez; prefira o Wi-Fi.</li>
+          <li><b>Microfone e câmera.</b> Ao tocar em Começar, o celular pede o microfone. Os comandos são ouvidos só com o app aberto na tela. O microfone do rodapé fica verde quando a voz está funcionando.</li>
           <li><b>Velocidade e quilômetros.</b> Andando, com ou sem trajeto, o rodapé mostra os quilômetros percorridos hoje. O número fica verde quando faltam 10% para chegar ao destino. Parado e sem trajeto, fica só o velocímetro. Na tela cheia a contagem continua.</li>
           <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta. A busca do endereço precisa de internet.</li>
           <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto, as fotos e os comandos de voz continuam funcionando. O registro do trajeto é enviado ao portal quando a internet voltar.</li>
@@ -50,6 +53,7 @@ export function showWelcome(onDone) {
         <p class="welcome-note">Dica: toque duas vezes na logo para transmitir na hora, em caso de emergência.</p>
       </div>
       <div class="welcome-actions">
+        <div class="voice-load hidden" data-voice-load><span></span><progress max="100" aria-label="Atualização da voz"></progress></div>
         <button type="button" class="welcome-go btn-primary">Começar</button>
       </div>
     </div>`;

@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v80';
+const CACHE = 'veloff-v81';
 // Motor de voz offline: cache própria, que sobrevive às atualizações do app. Trocar o nome ao trocar o arquivo.
 const VOICE_CACHE = 'veloff-voz-1';
 const PRECACHE = [
@@ -20,6 +20,7 @@ const PRECACHE = [
   './js/voice-gate.js',
   './js/voice-words.js',
   './js/voice-offline.js',
+  './js/voice-worker.js',
   './js/voice-worklet.js',
   './fonts/oswald-700-latin.woff2',
   './fonts/rokkitt-700-latin.woff2',

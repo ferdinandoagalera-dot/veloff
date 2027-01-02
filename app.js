@@ -17,7 +17,7 @@ import {
 import { AudioAlerts } from './js/audio.js';
 import { odometerStep } from './js/odometer.js';
 import {
-  offlineVoiceStatus, onOfflineVoiceStatus, offlineVoiceSupported, loadOfflineVoice, listenOffline,
+  offlineVoiceStatus, offlineVoiceProgress, onOfflineVoiceStatus, offlineVoiceSupported, loadOfflineVoice, listenOffline,
 } from './js/voice-offline.js';
 import { VOICE_COMMANDS, VOICE_WORDS } from './js/voice-words.js';
 import {
@@ -53,6 +53,7 @@ const el = {
   gpsStatusBtn: $id('gpsStatusBtn'),
   cityPill: $id('cityPill'),
   syncPill: $id('syncPill'),
+  micPill: $id('micPill'),
   kmPill: $id('kmPill'),
   kmValue: $id('kmValue'),
   speedStage: $id('speedStage'),
@@ -2236,6 +2237,11 @@ function destVoiceErrorText(code) {
   }
 }
 
+// Só a fala inteira: "Bar Sem Destino" continua sendo um lugar.
+function isSkipDestCommand(text) {
+  return /^(ir |iniciar |comecar |seguir |trajeto )?sem destino$/.test(normalizeVoiceText(text));
+}
+
 function startDestVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
@@ -2267,8 +2273,8 @@ function startDestVoice() {
     if (destVoice.rec !== rec) return;
     if (!destVoiceModalOpen()) openListeningModal();
     setDestVoiceUI(true);
-    setDestVoiceHint('Ouvindo… fale o destino. Toque no microfone para parar.');
-    setDestVoiceStatus('Ouvindo… fale o destino.');
+    setDestVoiceHint('Ouvindo… fale o destino ou diga SEM DESTINO. Toque no microfone para parar.');
+    setDestVoiceStatus('Ouvindo… fale o destino ou diga SEM DESTINO.');
   };
   rec.onresult = (event) => {
     let finalText = '';
@@ -2291,6 +2297,11 @@ function startDestVoice() {
     }
     if (finalText.trim() && destVoice.rec === rec) {
       const heard = finalText.trim();
+      if (isSkipDestCommand(heard)) {
+        el.destInput.value = '';
+        el.destVoiceSkipBtn.click();
+        return;
+      }
       el.destInput.value = heard;
       stopDestVoice();
       setDestVoiceHint('');
@@ -2448,7 +2459,31 @@ function voiceCommandsBlocked() {
   return Boolean(el.checklistModal) && !el.checklistModal.classList.contains('hidden');
 }
 
+function renderMicPill(on) {
+  el.micPill.classList.toggle('is-green', on);
+  el.micPill.classList.toggle('is-red', !on);
+  const label = on ? 'Voz funcionando: ouvindo os comandos' : 'Voz parada: toque para ver o motivo';
+  el.micPill.setAttribute('aria-label', label);
+  el.micPill.title = label;
+}
+
+// Microfone do rodapé. O reconhecimento reinicia sozinho: só fica vermelho se a pausa durar.
+let micOffTimer = null;
+function setVoiceListening(on) {
+  if (on) {
+    clearTimeout(micOffTimer);
+    micOffTimer = null;
+    renderMicPill(true);
+  } else if (!micOffTimer) {
+    micOffTimer = setTimeout(() => {
+      micOffTimer = null;
+      renderMicPill(false);
+    }, 1500);
+  }
+}
+
 function stopVoiceRecognition({ keepActive = false } = {}) {
+  setVoiceListening(false);
   if (voiceCmd.timer) {
     clearTimeout(voiceCmd.timer);
     voiceCmd.timer = null;
@@ -2466,6 +2501,7 @@ function stopVoiceRecognition({ keepActive = false } = {}) {
 }
 
 function denyVoiceCommands() {
+  setVoiceListening(false);
   voiceCmd.active = false;
   voiceCmd.rec = null;
   closeVoiceMenu({ restoreFocus: false });
@@ -2505,8 +2541,12 @@ function startOfflineRecognition() {
       if (isFinal) onVoiceTranscript(text);
       else onVoiceTranscript('', text);
     },
+    onListening: (on) => {
+      if (voiceCmd.rec === rec) setVoiceListening(on);
+    },
     onError: (code) => {
       if (voiceCmd.rec !== rec) return;
+      setVoiceListening(false);
       if (code === 'not-allowed') {
         denyVoiceCommands();
         return;
@@ -2548,8 +2588,15 @@ function ensureVoiceRecognition() {
   rec.maxAlternatives = 1;
   voiceCmd.rec = rec;
 
+  rec.onstart = () => {
+    // Sem internet esta voz abre o microfone mas não reconhece nada.
+    if (voiceCmd.rec === rec && navigator.onLine && !voiceCmd.netFailed) setVoiceListening(true);
+  };
+
   rec.onresult = (event) => {
     if (voiceCmd.rec !== rec) return;
+    voiceCmd.netFailed = false;
+    setVoiceListening(true);
     let finalText = '';
     let interim = '';
     for (let i = event.resultIndex || 0; i < event.results.length; i++) {
@@ -2569,7 +2616,10 @@ function ensureVoiceRecognition() {
       denyVoiceCommands();
       return;
     }
+    if (code === 'no-speech') voiceCmd.netFailed = false;
     if (code === 'no-speech' || code === 'aborted') return;
+    if (code === 'network') voiceCmd.netFailed = true;
+    setVoiceListening(false);
     if (Date.now() - voiceCmd.lastErrorToast > 25000) {
       voiceCmd.lastErrorToast = Date.now();
       if (code === 'audio-capture') showToast('Microfone ocupado: comandos de voz tentando reconectar…', 3000);
@@ -2580,6 +2630,7 @@ function ensureVoiceRecognition() {
   rec.onend = () => {
     if (voiceCmd.rec !== rec) return;
     voiceCmd.rec = null;
+    setVoiceListening(false);
     if (!voiceCmd.active) return;
     const current = state.activeTrip;
     if (!current || current.status === 'finished' || document.hidden || destVoice.active) return;
@@ -2603,13 +2654,35 @@ function ensureVoiceRecognition() {
   }
 }
 
+// Barra de atualização da voz (boas-vindas, tela VOZ e ajustes). Só aparece se o pacote ainda não estava no aparelho.
+function renderVoiceLoad() {
+  const status = offlineVoiceStatus();
+  const progress = offlineVoiceProgress();
+  const percent = Math.floor((progress ?? 0) * 100);
+  const installing = progress === 1;
+  let text = installing ? 'Instalando a voz…' : `Atualizando a voz… ${percent}%`;
+  if (status === 'ready') text = 'Voz atualizada ✓';
+  if (status === 'error') text = 'A atualização da voz continua quando houver internet.';
+  document.querySelectorAll('[data-voice-load]').forEach((box) => {
+    box.classList.toggle('hidden', progress === null && status !== 'error');
+    box.classList.toggle('is-done', status === 'ready');
+    box.querySelector('span').textContent = text;
+    const bar = box.querySelector('progress');
+    bar.classList.toggle('hidden', status !== 'loading');
+    // Sem valor, a barra fica em movimento: a instalação não informa quanto falta.
+    if (installing) bar.removeAttribute('value');
+    else bar.value = percent;
+  });
+}
+
 function renderVoiceEngineInfo() {
   const text = {
-    idle: 'Voz sem internet: o pacote (31 MB) é baixado uma vez, na primeira vez que os comandos forem usados.',
-    loading: 'Voz sem internet: preparando… Na primeira vez baixa 31 MB.',
+    idle: 'Voz sem internet: preparada na primeira vez que os comandos forem usados.',
+    loading: 'Voz sem internet: preparando…',
     ready: 'Voz sem internet: pronta neste aparelho.',
     error: 'Voz sem internet: não foi possível baixar ou abrir o pacote. O app tenta de novo quando houver internet.',
   };
+  renderVoiceLoad();
   el.voiceEngineInfo.textContent = offlineVoiceSupported()
     ? text[offlineVoiceStatus()]
     : 'Este navegador não roda a voz sem internet; os comandos usam a voz do navegador.';
@@ -2678,7 +2751,7 @@ function renderVoiceTrainingStatus() {
   const off = !state.settings.voiceCommands;
   const text = {
     idle: 'Preparando a voz…',
-    loading: 'Preparando a voz… Na primeira vez baixa 31 MB.',
+    loading: 'Preparando a voz…',
     ready: 'Ouvindo… fale uma palavra da lista.',
     error: 'Não consegui preparar a voz. Confira a internet e abra esta tela de novo.',
   };
@@ -2709,7 +2782,10 @@ function renderVoiceTrainingMarks() {
 
 function hearVoiceTraining(shown, finalText) {
   if (shown) $id('voiceTrainHeard').textContent = `Ouvi: ${shown}`;
-  const words = normalizeVoiceText(finalText).split(' ').filter((word) => TRAIN_WORDS.has(word));
+  // Há comandos de duas palavras: procura cada um na frase, na ordem em que foram falados.
+  const phrase = ` ${normalizeVoiceText(finalText)} `;
+  const words = [...TRAIN_WORDS].filter((word) => phrase.includes(` ${word} `))
+    .sort((a, b) => phrase.indexOf(` ${a} `) - phrase.indexOf(` ${b} `));
   if (!words.length) return;
   words.forEach((word) => voiceTraining.heard.add(word));
   try { localStorage.setItem(VOICE_TRAIN_KEY, JSON.stringify([...voiceTraining.heard])); } catch { /* modo privado */ }
@@ -2957,6 +3033,24 @@ function isPhotoCommand(norm) {
   return voiceCmd.mode === 'point' ? /^(tirar )?fotos?$/.test(norm) : /\bfotos?\b/.test(norm);
 }
 
+// Comandos de tela: valem a qualquer momento, menos ao descrever um ponto ou confirmar a parada.
+function handleVoiceScreenCommand(norm) {
+  if (voiceCmd.mode === 'point' || voiceCmd.mode === 'confirm') return false;
+  if (/\b(expandir|abrir tela)\b/.test(norm)) {
+    closeVoiceMenu({ restoreFocus: false });
+    if (!state.focusMode) el.fullscreenBtn.click();
+    return true;
+  }
+  if (/\b(opcoes|ajustes)\b/.test(norm)) {
+    closeVoiceMenu({ restoreFocus: false });
+    // Na tela cheia as folhas ficam escondidas.
+    exitFocusMode();
+    if (activeSheetId !== 'menuSheet') $id('menuFab').click();
+    return true;
+  }
+  return false;
+}
+
 function handleVoiceFinalText(raw) {
   const norm = normalizeVoiceText(raw);
   if (!norm) return;
@@ -2966,6 +3060,12 @@ function handleVoiceFinalText(raw) {
   }
   if (voiceCommandsBlocked()) return;
   const trip = state.activeTrip;
+  if (!trip && isSkipDestCommand(norm)
+    && (destVoiceModalOpen() || !el.startSheet.classList.contains('hidden'))) {
+    el.destVoiceSkipBtn.click();
+    return;
+  }
+  if (handleVoiceScreenCommand(norm)) return;
   if (!trip || trip.status === 'finished') {
     closeVoiceMenu({ restoreFocus: false });
     return;
@@ -6949,6 +7049,7 @@ function bindEvents() {
     if (e.target.matches('[data-gallery-select]')) renderTripGallery(e.target.value).catch(() => {});
   });
   el.syncPill.addEventListener('click', openSyncSheet);
+  el.micPill.addEventListener('click', openVoiceTraining);
 
   // Menu redondo acima do Aa: abre a folha com todas as opções; cada item aciona o botão original.
   $id('menuFab')?.addEventListener('click', () => { updateMenu(); openSheet('menuSheet'); });
@@ -6981,7 +7082,7 @@ function bindEvents() {
   });
 
   const onOnline = () => {
-    if (voiceCmd.active) loadOfflineVoice();
+    if (voiceCmd.active || offlineVoiceStatus() === 'error') loadOfflineVoice();
     updateNet();
     requestSync(false);
     const trip = state.activeTrip;
@@ -7171,7 +7272,12 @@ async function init() {
   const afterPlate = () => {
     if (!welcomeSeen()) {
       // As boas-vindas explicam os comandos de voz; o toque em Começar é a hora de pedir o microfone.
-      setTimeout(() => showWelcome(() => { startIdleVoice({ askPermission: true }); if (!tourSeen()) setTimeout(() => startTour(), 400); }), 300);
+      setTimeout(() => {
+        showWelcome(() => { startIdleVoice({ askPermission: true }); if (!tourSeen()) setTimeout(() => startTour(), 400); });
+        // O pacote de voz baixa enquanto a pessoa lê.
+        if (state.settings.voiceCommands) loadOfflineVoice();
+        renderVoiceLoad();
+      }, 300);
     } else if (!tourSeen()) {
       setTimeout(() => startTour(), 800);
     }

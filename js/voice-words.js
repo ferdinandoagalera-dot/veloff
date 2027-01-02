@@ -6,6 +6,21 @@ export const VOICE_COMMANDS = [
     words: ['foto', 'fotos'],
   },
   {
+    title: 'Sem destino', when: 'Quando o app pede o destino',
+    desc: 'Começa o trajeto na hora, sem destino. É o mesmo que tocar no botão SEM DESTINO.',
+    words: ['sem destino'],
+  },
+  {
+    title: 'Expandir', when: 'A qualquer momento',
+    desc: 'Coloca o velocímetro em tela cheia. É o mesmo que tocar no botão Tela.',
+    words: ['expandir', 'abrir tela'],
+  },
+  {
+    title: 'Opções', when: 'A qualquer momento',
+    desc: 'Abre o menu de opções. Se estiver em tela cheia, sai dela antes.',
+    words: ['opções', 'ajustes'],
+  },
+  {
     title: 'Menu', when: 'Com trajeto em andamento',
     desc: 'Abre o menu por voz. Depois fale uma das opções abaixo.',
     words: ['menu'],

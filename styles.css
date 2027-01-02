@@ -203,7 +203,7 @@ body.sun-mode .bg-fx { opacity: 0.12; }
 .welcome-gps b { color: var(--text); }
 .welcome-dot { flex: 0 0 auto; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px rgba(45, 255, 179, 0.85); }
 .welcome-note { margin: 0 0 12px; font-size: 0.78rem; color: #8fa3d6; }
-.welcome-actions { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: 10px 18px 16px; border-top: 1px solid rgba(120, 140, 255, 0.14); background: #0c1230; }
+.welcome-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; justify-content: flex-end; padding: 10px 18px 16px; border-top: 1px solid rgba(120, 140, 255, 0.14); background: #0c1230; }
 .welcome-go { min-height: 42px; padding: 0 20px; border: 0; border-radius: 12px; color: #050510; font: 800 0.85rem var(--font-num); cursor: pointer; background: linear-gradient(95deg, #00d9e8, #6b6bff 62%, #ff2bd6); }
 
 /* Tour guiado: camada escura e desfocada, com um recorte sobre o componente em destaque. */
@@ -2200,7 +2200,7 @@ body.focus-mode .speak-num-btn[aria-pressed="true"] { background: #ffb020; color
 
 /* Rodapé de status (leads): GPS, internet, envio, transmissão e placa. Sempre visível; a barra de opções fica acima dele. */
 :root { --leads-h: 42px; --ad-h: var(--leads-h); }
-.status-leads { position: fixed; left: 0; right: 0; bottom: 0; z-index: 85; height: var(--leads-h); display: flex; align-items: center; justify-content: center; gap: 18px; padding: 0 12px; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.status-leads { position: fixed; left: 0; right: 0; bottom: 0; z-index: 85; height: var(--leads-h); display: flex; align-items: center; justify-content: center; gap: clamp(8px, 3.4vw, 18px); padding: 0 12px; background: rgba(5, 6, 13, 0.92); border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .status-leads > * { flex: 0 0 auto; }
 .status-leads .gps-dot { transform: scale(0.9); }
 .status-leads .sync-dot { width: 32px; padding: 0; }
@@ -2291,6 +2291,8 @@ body.focus-mode { padding-bottom: 0 !important; }
 .sync-dot.is-red .wifi-off { display: inline-block; }
 .sync-dot.is-red .wifi-on { display: none; }
 .sync-dot-ico svg { display: block; }
+#micPill.is-red { animation: none; }
+#micPill.is-green .mic-slash { display: none; }
 /* Aviso do comando FOTO. Não recebe toque: o velocímetro segue por baixo. */
 .photo-fx { position: fixed; inset: 0; z-index: 120; pointer-events: none; visibility: hidden; transition: visibility 0s 0.3s; }
 .photo-fx.is-on { visibility: visible; transition: none; }
@@ -2348,6 +2350,10 @@ body.focus-mode { padding-bottom: 0 !important; }
 
 /* Tela VOZ */
 .voice-train-top { display: flex; flex-direction: column; gap: 6px; padding: 2px 18px 10px; border-bottom: 1px solid rgba(120, 140, 255, 0.14); flex: 0 0 auto; }
+.voice-load { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.78rem; font-weight: 700; color: #cfd8f5; font-variant-numeric: tabular-nums; }
+.voice-load.hidden, .voice-load progress.hidden { display: none; }
+.voice-load.is-done { color: #2dffb3; }
+.voice-load progress { width: 100%; height: 8px; accent-color: #2dffb3; }
 .voice-train-status { font-weight: 700; color: #fff; }
 .voice-train-heard { min-height: 1.4em; color: var(--cyan); font-weight: 700; overflow-wrap: anywhere; }
 .voice-train-progress { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.84rem; color: #dbe2ff; }
