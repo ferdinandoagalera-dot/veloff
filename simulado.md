@@ -105,7 +105,7 @@ Além disso, foi validada a persistência de etapas, paradas e lacunas no banco 
 
 - O Android e o ambiente Horus podem congelar o servidor local, os timers e a localização quando o aplicativo fica em segundo plano; por isso a reconciliação usa heurísticas e não garante rastreamento contínuo nesse período.
 - Se o app for encerrado à força sem salvar um retrato de segundo plano, a lacuna pode não ser contabilizada separadamente, embora etapas, paradas e estado já salvos sejam restaurados.
-- A escolha por voz no modal de decisão não foi implementada; existem apenas os botões e o aviso falado.
+- O modal de decisão de 30 s continua com botões e aviso falado; a escolha falada foi adicionada por meio de um menu por voz separado, aberto com a palavra MENU.
 - O vídeo continua conectado durante a pausa, com os trilhos desabilitados, em vez de encerrar e reabrir a transmissão.
 - O agrupamento estatístico de paradas muito próximas não foi implementado; cada parada é registrada separadamente.
 
@@ -139,7 +139,20 @@ Tratar deslocamento lento confirmado como movimento, sem baixar demais o critér
 
 Também é importante limitar o número de micro-paradas muito próximas ou agrupá-las apenas na exibição do resumo, para que um trajeto urbano com muitos semáforos não fique poluído com dezenas de registros curtos, sem alterar o registro bruto de tempo parado e movimento.
 
-Status: diagnóstico e simulação registrados; a melhoria de confirmação de movimento lento ainda não foi implementada no código.
+### Mitigação implementada
+
+A confirmação de movimento lento foi implementada em `js/stages.js` para cobrir a faixa de 1 a 4 km/h sem transformar ruído de GPS em etapa:
+
+- A velocidade lenta é reconhecida a partir de 1,1 km/h, sustentada por pelo menos 5 segundos.
+- Também é exigido deslocamento real mínimo de 4 metros (ou 25% da precisão do GPS, se maior), evitando abrir etapa com o veículo parado e apenas oscilando a leitura.
+- Um candidato lento abandonado por mais de 15 segundos é reiniciado.
+- Parada de até 30 segundos seguida de arrasto lento retoma a mesma etapa quando o início do arrasto ocorreu dentro da tolerância.
+- Modal de decisão aberto e início de fluxo lento fecham o modal automaticamente, registram Nova etapa automática e iniciam o novo trecho.
+- Início do trajeto já em fluxo lento abre a primeira etapa após a confirmação por deslocamento.
+- Escolha manual de Nova etapa seguida de arrasto lento abre a etapa seguinte sem esperar passar de 4 km/h.
+- O horário de início do trecho é o início do candidato lento, preservando o tempo real de deslocamento.
+
+Foram adicionados os cenários 17 a 23 em `test/stages.test.js`. Status: mitigação implementada e validada pelos testes automatizados.
 
 ## 11. Relatório do trajeto com trechos e paradas interativas
 
@@ -155,3 +168,24 @@ O relatório de detalhe do trajeto foi ampliado para contemplar a organização 
 - Há um botão Trajeto todo no mapa para voltar ao enquadramento completo.
 - A linha do tempo também passou a descrever os eventos de trechos, paradas, tolerância, decisões e lacunas.
 - O cache do aplicativo foi atualizado para veloff-v77.
+
+
+## 12. Menu de comandos por voz
+
+Foi implementado um menu por voz para uso sem tirar as mãos do volante durante o trajeto:
+
+- Com o trajeto ativo, o reconhecimento de voz em português fica ouvindo a palavra-gatilho MENU.
+- Ao dizer MENU, aparece uma tela com as opções PARAR, PAUSAR (ou RETOMAR quando pausado), VÍDEO e PONTO.
+- As opções podem ser escolhidas por voz ou por toque na tela, como alternativa.
+- PARAR pede confirmação falada (confirmar ou cancelar) antes de encerrar o trajeto.
+- PAUSAR pausa o trajeto; quando pausado, a opção vira RETOMAR e o comando retomar/continuar também funciona por voz.
+- VÍDEO inicia ou encerra a transmissão pelo comando de voz, reaproveitando a busca do canal e o fluxo já existente.
+- PONTO abre a escuta da descrição; a próxima fala é gravada como descrição do ponto manual (evento `mark` com o campo `note`) e aparece na linha do tempo do relatório.
+- O menu fecha sozinho após um período sem resposta, ao ocultar o app, ao encerrar o trajeto ou pelo comando fechar/cancelar.
+- O reconhecimento é interrompido enquanto o app fala para evitar que a própria voz dispare comandos; também é interrompido ao iniciar o vídeo para liberar o microfone e retomado depois.
+- O estado do trajeto restaurado ao reabrir o app volta a ativar os comandos de voz.
+- O menu por voz funciona como complemento ao modal de 30 s; o modal continua com seus botões e aviso falado.
+
+Também foi corrigida a expectativa do teste do cenário 23 para refletir que o trecho começa no instante do candidato lento (T0), e não no instante da confirmação. A suíte completa passou com 33 testes. O service worker foi atualizado para `veloff-v78`.
+
+Limite conhecido: o comportamento real do reconhecimento contínuo junto com o microfone da transmissão, em segundo plano e no Android/Horus, ainda precisa ser validado em dispositivo físico; o navegador pode encerrar ou negar o microfone conforme o aparelho.

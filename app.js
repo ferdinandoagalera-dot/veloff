@@ -176,6 +176,14 @@ const el = {
   stageNewBtn: $id('stageNewBtn'),
   stagePauseBtn: $id('stagePauseBtn'),
   stageEndBtn: $id('stageEndBtn'),
+  voiceMenuModal: $id('voiceMenuModal'),
+  voiceMenuStatus: $id('voiceMenuStatus'),
+  voiceMenuTranscript: $id('voiceMenuTranscript'),
+  voiceMenuEndBtn: $id('voiceMenuEndBtn'),
+  voiceMenuPauseBtn: $id('voiceMenuPauseBtn'),
+  voiceMenuVideoBtn: $id('voiceMenuVideoBtn'),
+  voiceMenuPointBtn: $id('voiceMenuPointBtn'),
+  voiceMenuCloseBtn: $id('voiceMenuCloseBtn'),
   stopCountdown: $id('stopCountdown'),
   stopCountdownText: $id('stopCountdownText'),
   tripSheet: $id('tripSheet'),
@@ -2300,6 +2308,458 @@ function closeDestVoiceModal({ restoreFocus = true } = {}) {
   }
 }
 
+const voiceCmd = {
+  active: false,
+  mode: 'wake',
+  rec: null,
+  timer: null,
+  menuTimer: null,
+  suppressUntil: 0,
+  lastText: '',
+  warnedUnsupported: false,
+  lastErrorToast: 0,
+};
+
+function normalizeVoiceText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function voiceMenuOpen() {
+  return Boolean(el.voiceMenuModal) && !el.voiceMenuModal.classList.contains('hidden');
+}
+
+function setVoiceMenuStatus(text = '') {
+  if (el.voiceMenuStatus) el.voiceMenuStatus.textContent = text;
+}
+
+function setVoiceMenuTranscript(text = '') {
+  if (!el.voiceMenuTranscript) return;
+  const value = String(text || '').trim();
+  el.voiceMenuTranscript.textContent = value;
+  el.voiceMenuTranscript.classList.toggle('hidden', !value);
+}
+
+function updateVoiceMenuUI() {
+  const trip = state.activeTrip;
+  const paused = trip?.status === 'paused';
+  if (el.voiceMenuPauseBtn) el.voiceMenuPauseBtn.textContent = paused ? 'RETOMAR' : 'PAUSAR';
+  if (el.voiceMenuPointBtn) el.voiceMenuPointBtn.disabled = !trip || paused;
+  if (el.voiceMenuVideoBtn) el.voiceMenuVideoBtn.textContent = isTransmitting() ? 'PARAR VÍDEO' : 'VÍDEO';
+}
+
+function resetVoiceMenuAutoClose(ms = 30000) {
+  if (voiceCmd.menuTimer) clearTimeout(voiceCmd.menuTimer);
+  voiceCmd.menuTimer = setTimeout(() => {
+    voiceCmd.menuTimer = null;
+    if (voiceMenuOpen()) {
+      closeVoiceMenu({ restoreFocus: false });
+      showToast('Menu por voz fechado', 2200);
+    }
+  }, ms);
+}
+
+function closeVoiceMenu({ restoreFocus = false, keepMode = false } = {}) {
+  if (voiceCmd.menuTimer) {
+    clearTimeout(voiceCmd.menuTimer);
+    voiceCmd.menuTimer = null;
+  }
+  if (!voiceMenuOpen()) {
+    if (!keepMode) voiceCmd.mode = 'wake';
+    return;
+  }
+  el.voiceMenuModal.classList.add('hidden');
+  if (!stageDecisionModalOpen() && !destVoiceModalOpen()) document.body.classList.remove('voice-modal-open');
+  setVoiceMenuTranscript('');
+  if (!keepMode) voiceCmd.mode = 'wake';
+  if (restoreFocus) {
+    setTimeout(() => { try { el.voiceMenuCloseBtn?.focus({ preventScroll: true }); } catch { /* ignore */ } }, 30);
+  }
+}
+
+function voiceSay(text, { interrupt = true } = {}) {
+  if (!text) return;
+  const volume = state.settings.volume;
+  if (state.settings.voice && volume > 0 && 'speechSynthesis' in window) {
+    voiceCmd.suppressUntil = Date.now() + Math.max(900, text.length * 95 + 550);
+    muteMicFor(text.length * 90 + 600);
+    audio.speak(text, {
+      volume,
+      interrupt,
+      onend: () => { voiceCmd.suppressUntil = Date.now() + 250; },
+    });
+  } else {
+    voiceCmd.suppressUntil = Date.now() + 250;
+  }
+}
+
+function voiceCommandsBlocked() {
+  return Boolean(el.checklistModal) && !el.checklistModal.classList.contains('hidden');
+}
+
+function stopVoiceRecognition({ keepActive = false } = {}) {
+  if (voiceCmd.timer) {
+    clearTimeout(voiceCmd.timer);
+    voiceCmd.timer = null;
+  }
+  const rec = voiceCmd.rec;
+  voiceCmd.rec = null;
+  if (rec) {
+    rec.onstart = null;
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try { rec.abort(); } catch { /* ignore */ }
+  }
+  if (!keepActive) voiceCmd.active = false;
+}
+
+function ensureVoiceRecognition() {
+  if (!voiceCmd.active || voiceCmd.rec || document.hidden) return;
+  const trip = state.activeTrip;
+  if (!trip || trip.status === 'finished') return;
+  if (destVoice.active) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  let rec;
+  try {
+    rec = new SR();
+  } catch {
+    voiceCmd.active = false;
+    showToast('Comandos de voz indisponíveis neste navegador', 3600, 'alert');
+    return;
+  }
+  rec.lang = 'pt-BR';
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  voiceCmd.rec = rec;
+
+  rec.onresult = (event) => {
+    if (voiceCmd.rec !== rec) return;
+    if (Date.now() < voiceCmd.suppressUntil) return;
+    let finalText = '';
+    let interim = '';
+    for (let i = event.resultIndex || 0; i < event.results.length; i++) {
+      const result = event.results[i];
+      const text = (result[0]?.transcript || '').trim();
+      if (!text) continue;
+      if (result.isFinal) finalText += `${text} `;
+      else interim += `${text} `;
+    }
+    const shown = `${finalText}${interim}`.trim();
+    if (shown && voiceMenuOpen() && voiceCmd.mode !== 'wake') setVoiceMenuTranscript(shown);
+    if (finalText.trim()) {
+      voiceCmd.lastText = finalText.trim();
+      if (voiceMenuOpen()) resetVoiceMenuAutoClose();
+      handleVoiceFinalText(finalText.trim());
+    }
+  };
+
+  rec.onerror = (event) => {
+    if (voiceCmd.rec !== rec) return;
+    const code = event?.error || '';
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      voiceCmd.active = false;
+      voiceCmd.rec = null;
+      closeVoiceMenu({ restoreFocus: false });
+      showToast('Permissão de microfone negada para comandos de voz.', 4200, 'alert');
+      return;
+    }
+    if (code === 'no-speech' || code === 'aborted') return;
+    if (Date.now() - voiceCmd.lastErrorToast > 25000) {
+      voiceCmd.lastErrorToast = Date.now();
+      if (code === 'audio-capture') showToast('Microfone ocupado: comandos de voz tentando reconectar…', 3000);
+      else if (code === 'network') showToast('Voz sem internet: comandos de voz tentando reconectar…', 3000);
+    }
+  };
+
+  rec.onend = () => {
+    if (voiceCmd.rec !== rec) return;
+    voiceCmd.rec = null;
+    if (!voiceCmd.active) return;
+    const current = state.activeTrip;
+    if (!current || current.status === 'finished' || document.hidden || destVoice.active) return;
+    if (voiceCmd.timer) clearTimeout(voiceCmd.timer);
+    voiceCmd.timer = setTimeout(() => {
+      voiceCmd.timer = null;
+      ensureVoiceRecognition();
+    }, 450);
+  };
+
+  try {
+    rec.start();
+  } catch {
+    voiceCmd.rec = null;
+    if (!voiceCmd.timer) {
+      voiceCmd.timer = setTimeout(() => {
+        voiceCmd.timer = null;
+        ensureVoiceRecognition();
+      }, 1500);
+    }
+  }
+}
+
+function startVoiceCommands() {
+  if (voiceCmd.active) {
+    ensureVoiceRecognition();
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    if (!voiceCmd.warnedUnsupported) {
+      voiceCmd.warnedUnsupported = true;
+      showToast('Comandos de voz não disponíveis neste navegador', 3600);
+    }
+    return;
+  }
+  if (destVoice.active) stopDestVoice(true);
+  voiceCmd.active = true;
+  voiceCmd.mode = 'wake';
+  ensureVoiceRecognition();
+  showToast('Comandos de voz ativos: diga "MENU"', 3200);
+}
+
+function stopVoiceCommands() {
+  stopVoiceRecognition({ keepActive: false });
+  closeVoiceMenu({ restoreFocus: false });
+  voiceCmd.mode = 'wake';
+  setVoiceMenuTranscript('');
+}
+
+function openVoiceMenu({ announce = true } = {}) {
+  const trip = state.activeTrip;
+  if (!trip || trip.status === 'finished') {
+    showToast('Inicie um trajeto para usar o menu por voz');
+    return;
+  }
+  if (destVoice.active) stopDestVoice(true);
+  if (!voiceCmd.active) startVoiceCommands();
+  voiceCmd.mode = 'menu';
+  if (el.voiceMenuModal) {
+    el.voiceMenuModal.classList.remove('hidden');
+    document.body.classList.add('voice-modal-open');
+  }
+  updateVoiceMenuUI();
+  setVoiceMenuTranscript(voiceCmd.lastText);
+  setVoiceMenuStatus('Ouvindo… diga parar, pausar, vídeo ou ponto.');
+  resetVoiceMenuAutoClose(30000);
+  ensureVoiceRecognition();
+  if (announce) voiceSay('Menu aberto.');
+}
+
+function askVoiceEndConfirm() {
+  if (!state.activeTrip) return;
+  voiceCmd.mode = 'confirm';
+  setVoiceMenuStatus('Confirma parar o trajeto? Diga confirmar ou cancelar.');
+  setVoiceMenuTranscript(voiceCmd.lastText || 'parar');
+  resetVoiceMenuAutoClose(25000);
+  voiceSay('Confirma parar o trajeto?');
+}
+
+function enterVoicePointMode() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  if (trip.status !== 'active') {
+    setVoiceMenuStatus('Retome o trajeto antes de marcar um ponto.');
+    voiceSay('Retome o trajeto antes de marcar um ponto.');
+    resetVoiceMenuAutoClose();
+    return;
+  }
+  voiceCmd.mode = 'point';
+  setVoiceMenuTranscript('');
+  setVoiceMenuStatus('Diga o que é esse ponto.');
+  resetVoiceMenuAutoClose(25000);
+  voiceSay('Diga o que é o ponto.');
+}
+
+async function voicePauseAction() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  if (trip.status === 'paused') {
+    await resumeTrip();
+    if (voiceMenuOpen()) {
+      updateVoiceMenuUI();
+      setVoiceMenuStatus('Trajeto retomado. Diga parar, pausar, vídeo ou ponto.');
+      resetVoiceMenuAutoClose();
+      voiceSay('Trajeto retomado.');
+    }
+    return;
+  }
+  await pauseTrip('Trajeto pausado por comando de voz');
+  if (voiceMenuOpen()) {
+    updateVoiceMenuUI();
+    setVoiceMenuStatus('Trajeto pausado. Diga retomar ou parar.');
+    resetVoiceMenuAutoClose();
+    voiceSay('Trajeto pausado.');
+  }
+}
+
+async function voiceToggleVideo() {
+  const trip = state.activeTrip;
+  if (!trip) return;
+  if (isTransmitting()) {
+    if (state.whip.phase === 'starting') {
+      setVoiceMenuStatus('O vídeo está iniciando. Aguarde para parar.');
+      return;
+    }
+    setVoiceMenuStatus('Parando vídeo…');
+    try { await stopWhipBroadcast('comando de voz'); } catch { /* ignore */ }
+    updateVoiceMenuUI();
+    setVoiceMenuStatus('Vídeo parado. Diga parar, pausar, vídeo ou ponto.');
+    resetVoiceMenuAutoClose();
+    showToast('Vídeo encerrado');
+    voiceSay('Vídeo parado.');
+    return;
+  }
+  setVoiceMenuStatus('Iniciando vídeo…');
+  updateVoiceMenuUI();
+  stopVoiceRecognition({ keepActive: true });
+  try {
+    const ok = await fetchWhipFresh();
+    if (ok) await startWhipBroadcast();
+  } catch { /* ignore */ }
+  updateVoiceMenuUI();
+  const started = isTransmitting();
+  if (started) {
+    showToast('Vídeo iniciado');
+    if (voiceMenuOpen()) {
+      setVoiceMenuStatus('Vídeo iniciado. Diga parar, pausar, vídeo ou ponto.');
+      resetVoiceMenuAutoClose();
+      voiceSay('Vídeo iniciado.');
+    }
+  } else {
+    showToast('Não consegui iniciar o vídeo', 3600, 'alert');
+    if (voiceMenuOpen()) {
+      setVoiceMenuStatus('Não consegui iniciar o vídeo. Diga parar, pausar, vídeo ou ponto.');
+      resetVoiceMenuAutoClose();
+      voiceSay('Não consegui iniciar o vídeo.');
+    }
+  }
+  setTimeout(() => {
+    if (voiceCmd.active && state.activeTrip && !document.hidden) ensureVoiceRecognition();
+  }, 700);
+}
+
+async function voicePointDescription(raw) {
+  const desc = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  const norm = normalizeVoiceText(desc);
+  if (!norm) return;
+  if (/^(cancelar|fechar|sair|voltar)$/.test(norm)) {
+    voiceCmd.mode = 'menu';
+    setVoiceMenuStatus('Cancelado. Diga parar, pausar, vídeo ou ponto.');
+    setVoiceMenuTranscript('');
+    resetVoiceMenuAutoClose();
+    voiceSay('Cancelado.');
+    return;
+  }
+  voiceCmd.mode = 'wake';
+  await markPoint(desc);
+  closeVoiceMenu({ restoreFocus: false });
+  voiceCmd.mode = 'wake';
+  setVoiceMenuTranscript('');
+  ensureVoiceRecognition();
+}
+
+async function handleVoiceMenuCommand(norm) {
+  if (!state.activeTrip) {
+    closeVoiceMenu({ restoreFocus: false });
+    return;
+  }
+  if (/\b(video|camera|transmissao|transmitir)\b/.test(norm)) {
+    await voiceToggleVideo();
+    return;
+  }
+  if (/\b(fechar|cancelar|sair|dispensar)\b/.test(norm)) {
+    closeVoiceMenu({ restoreFocus: false });
+    showToast('Menu por voz fechado', 2200);
+    return;
+  }
+  if (/\b(retomar|continuar|resumir)\b/.test(norm)) {
+    if (state.activeTrip.status === 'paused') {
+      await voicePauseAction();
+    } else {
+      setVoiceMenuStatus('O trajeto já está em andamento. Diga parar, pausar, vídeo ou ponto.');
+      resetVoiceMenuAutoClose();
+    }
+    return;
+  }
+  if (/\b(pausar|pausa)\b/.test(norm)) {
+    await voicePauseAction();
+    return;
+  }
+  if (/\b(parar|encerrar|finalizar|terminar|fim)\b/.test(norm)) {
+    askVoiceEndConfirm();
+    return;
+  }
+  if (/\b(ponto|marcar|anotar|observacao)\b/.test(norm)) {
+    enterVoicePointMode();
+    return;
+  }
+  setVoiceMenuStatus('Não entendi. Diga parar, pausar, vídeo ou ponto.');
+  resetVoiceMenuAutoClose();
+  voiceSay('Não entendi.');
+}
+
+async function handleVoiceConfirm(norm) {
+  if (!state.activeTrip) {
+    closeVoiceMenu({ restoreFocus: false });
+    return;
+  }
+  if (/\b(cancelar|nao|voltar|nada|espera|aguarde)\b/.test(norm)) {
+    voiceCmd.mode = 'menu';
+    setVoiceMenuStatus('Cancelado. Diga parar, pausar, vídeo ou ponto.');
+    setVoiceMenuTranscript('');
+    resetVoiceMenuAutoClose();
+    voiceSay('Cancelado.');
+    return;
+  }
+  if (/\b(confirmar|confirmo|sim|pode|parar|encerrar|finalizar)\b/.test(norm)) {
+    setVoiceMenuStatus('Encerrando trajeto…');
+    setVoiceMenuTranscript(voiceCmd.lastText);
+    closeVoiceMenu({ restoreFocus: false, keepMode: true });
+    stopVoiceCommands();
+    await finishTrip();
+    return;
+  }
+  setVoiceMenuStatus('Confirma parar o trajeto? Diga confirmar ou cancelar.');
+  resetVoiceMenuAutoClose(25000);
+  voiceSay('Confirma parar o trajeto?');
+}
+
+function handleVoiceFinalText(raw) {
+  if (voiceCommandsBlocked()) return;
+  const norm = normalizeVoiceText(raw);
+  if (!norm) return;
+  const trip = state.activeTrip;
+  if (!trip || trip.status === 'finished') {
+    closeVoiceMenu({ restoreFocus: false });
+    return;
+  }
+  if (voiceCmd.mode === 'point') {
+    voicePointDescription(raw).catch(() => {});
+    return;
+  }
+  if (voiceCmd.mode === 'confirm') {
+    handleVoiceConfirm(norm).catch(() => {});
+    return;
+  }
+  if (voiceCmd.mode === 'menu') {
+    handleVoiceMenuCommand(norm).catch(() => {});
+    return;
+  }
+  if (!/\bmenu\b/.test(norm)) return;
+  openVoiceMenu({ announce: false });
+  const rest = norm.replace(/^.*?\bmenu\b/, '').trim();
+  if (rest) handleVoiceMenuCommand(rest).catch(() => {});
+  else voiceSay('Menu aberto.');
+}
+
 function setDestVoiceStatus(text = '', { spinner = false } = {}) {
   if (!el.destVoiceStatus) return;
   el.destVoiceStatus.replaceChildren();
@@ -3766,6 +4226,7 @@ async function startTrip({ withVideo = false, noDest = false } = {}) {
     if (!runChecklistModal(checklist)) {
       announce(`Atenção, motorista! Trajeto ${trip.name} iniciado. Boa viagem!`, { kind: 'reminder', interrupt: true });
     }
+    startVoiceCommands();
 
     await flushBuffer(trip);
     requestSync(false);
@@ -3795,6 +4256,9 @@ function updateModeUI() {
   if (!state.activeTrip) {
     closeStageDecisionModal();
     updateStageCountdown(null);
+    if (voiceMenuOpen()) closeVoiceMenu({ restoreFocus: false });
+  } else if (voiceMenuOpen()) {
+    updateVoiceMenuUI();
   }
   renderTripHUD();
   // Trajeto rodando (não pausado): a barra e os botões de opções ficam bloqueados; só a tela cheia segue disponível.
@@ -3899,6 +4363,7 @@ function renderSummary() {
 }
 
 async function finalizeFinishedTrip(trip, now) {
+  stopVoiceCommands();
   audio.unlock();
   const elapsed = activeElapsedAt(trip, now);
   closeStageDecisionModal();
@@ -4027,7 +4492,7 @@ function closeStageDecisionModal() {
   state.stageDecisionOpen = false;
   if (!el.stageDecisionModal) return;
   el.stageDecisionModal.classList.add('hidden');
-  document.body.classList.remove('voice-modal-open');
+  if (!voiceMenuOpen() && !destVoiceModalOpen()) document.body.classList.remove('voice-modal-open');
 }
 
 function openStageDecisionModal(trip, stop) {
@@ -5404,7 +5869,8 @@ function hideHistoryPanel() {
 
 /* ---------- Eventos gerais ---------- */
 
-async function markPoint() {
+async function markPoint(note = '') {
+  const description = typeof note === 'string' ? note.trim().slice(0, 400) : '';
   const trip = state.activeTrip;
   if (!trip) {
     showToast('Inicie um trajeto para marcar pontos');
@@ -5431,8 +5897,8 @@ async function markPoint() {
     seq: seqRecord.seq, t: seqRecord.t, lat: seqRecord.lat, lon: seqRecord.lon, alt: seqRecord.alt,
     acc: seqRecord.acc, kmh: seqRecord.kmh, heading: seqRecord.heading, mark: true,
   });
-  recordEvent(trip, 'mark', { lat: f.lat, lon: f.lon });
-  showToast('Ponto marcado');
+  recordEvent(trip, 'mark', { lat: f.lat, lon: f.lon, ...(description ? { note: description } : {}) });
+  showToast(description ? `Ponto marcado: ${description}` : 'Ponto marcado', description ? 4200 : 2600);
   vibrate(18);
   flushBuffer(trip).then(() => {
     requestSync(false);
@@ -5647,6 +6113,14 @@ function bindEvents() {
   el.stageNewBtn?.addEventListener('click', () => { handleStageDecision('new_stage').catch(() => {}); });
   el.stagePauseBtn?.addEventListener('click', () => { handleStageDecision('pause').catch(() => {}); });
   el.stageEndBtn?.addEventListener('click', () => { handleStageDecision('finish').catch(() => {}); });
+  el.voiceMenuCloseBtn?.addEventListener('click', () => closeVoiceMenu({ restoreFocus: false }));
+  el.voiceMenuModal?.addEventListener('click', (e) => {
+    if (e.target === el.voiceMenuModal) closeVoiceMenu({ restoreFocus: false });
+  });
+  el.voiceMenuEndBtn?.addEventListener('click', () => askVoiceEndConfirm());
+  el.voiceMenuPauseBtn?.addEventListener('click', () => { voicePauseAction().catch(() => {}); });
+  el.voiceMenuVideoBtn?.addEventListener('click', () => { voiceToggleVideo().catch(() => {}); });
+  el.voiceMenuPointBtn?.addEventListener('click', () => enterVoicePointMode());
   el.destVoiceRetryBtn?.addEventListener('click', () => {
     stopDestVoice(true);
     openListeningModal();
@@ -5664,7 +6138,7 @@ function bindEvents() {
     if (trip.status === 'active') await pauseTrip();
     else await resumeTrip();
   });
-  el.markBtn.addEventListener('click', markPoint);
+  el.markBtn.addEventListener('click', () => { markPoint(); });
   el.finishBtn.addEventListener('click', async () => {
     if (!state.activeTrip) return;
     audio.unlock();
@@ -5847,6 +6321,10 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     const trip = state.activeTrip;
     if (document.hidden) {
+      if (voiceCmd.active) {
+        stopVoiceRecognition({ keepActive: true });
+        if (voiceMenuOpen()) closeVoiceMenu({ restoreFocus: false });
+      }
       if (trip) {
         touchTiming(trip);
         markBackground(trip, Date.now(), currentFixForStages());
@@ -5856,6 +6334,7 @@ function bindEvents() {
       }
       return;
     }
+    if (trip && voiceCmd.active && !voiceCmd.rec) ensureVoiceRecognition();
     if (trip?.background) {
       const waitMs = 3000;
       if (state.returnReconcileTimer) clearTimeout(state.returnReconcileTimer);
@@ -5874,6 +6353,10 @@ function bindEvents() {
     if (e.key === 'Escape') {
       if (state.focusMode) {
         exitFocusMode();
+        return;
+      }
+      if (voiceMenuOpen()) {
+        closeVoiceMenu({ restoreFocus: false });
         return;
       }
       if (!el.destVoiceModal.classList.contains('hidden')) {
@@ -6015,6 +6498,7 @@ async function init() {
   if (restored) {
     showToast('Trajeto anterior restaurado — o registro continua', 3600);
     if (state.activeTrip?.stageState === 'awaitingDecision') ensureStageDecisionPrompt(state.activeTrip);
+    startVoiceCommands();
   }
 
   startWatch();

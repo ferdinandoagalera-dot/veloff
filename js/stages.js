@@ -2,9 +2,13 @@ import { haversine } from './util.js';
 
 export const MOVE_KMH = 4;
 export const STOP_KMH = 1;
+export const SLOW_KMH = 1.1;
 export const STOP_TOLERANCE_MS = 30000;
 export const MOVE_CONFIRM_MS = 1000;
 export const STOP_CONFIRM_MS = 1500;
+export const SLOW_CONFIRM_MS = 5000;
+export const SLOW_MIN_DISPLACEMENT_M = 4;
+export const SLOW_CANDIDATE_MAX_MS = 15000;
 export const GAP_MIN_MS = 5000;
 
 export const STAGE_STATES = [
@@ -42,6 +46,8 @@ export function initStages(trip, now) {
   trip.currentStopId = null;
   trip.moveCandidateAt = null;
   trip.stopCandidateAt = null;
+  trip.slowCandidateAt = null;
+  trip.slowCandidateFix = null;
   trip.pausedAt = 0;
   trip.pausedMs = 0;
   trip.gapMs = 0;
@@ -146,6 +152,36 @@ function clearCandidates(trip) {
   trip.moveCandidateFix = null;
   trip.stopCandidateAt = null;
   trip.stopCandidateFix = null;
+  trip.slowCandidateAt = null;
+  trip.slowCandidateFix = null;
+}
+
+function updateSlowCandidate(trip, now, fix, kmh) {
+  if (kmh < SLOW_KMH || kmh > MOVE_KMH) {
+    trip.slowCandidateAt = null;
+    trip.slowCandidateFix = null;
+    return null;
+  }
+  if (trip.slowCandidateAt == null) {
+    trip.slowCandidateAt = now;
+    trip.slowCandidateFix = fix;
+    return null;
+  }
+  let elapsed = now - trip.slowCandidateAt;
+  if (elapsed > SLOW_CANDIDATE_MAX_MS) {
+    trip.slowCandidateAt = now;
+    trip.slowCandidateFix = fix;
+    return null;
+  }
+  if (elapsed < SLOW_CONFIRM_MS) return null;
+  const p0 = fixPoint(trip.slowCandidateFix);
+  const p1 = fixPoint(fix);
+  if (!p0 || !p1) return null;
+  const dist = haversine(p0, p1);
+  const acc = Math.max(num(p0.acc, 0), num(p1.acc, 0), num(fix?.acc, 0));
+  const minDist = Math.max(SLOW_MIN_DISPLACEMENT_M, acc * 0.25);
+  if (dist < minDist) return null;
+  return { at: trip.slowCandidateAt, fix: trip.slowCandidateFix || fix, kmh };
 }
 
 function action(type, extra = {}) {
@@ -158,6 +194,9 @@ export function checkStageTimer(trip, now) {
   const stop = openStopOf(trip);
   if (!stop) return [];
   if (now - stop.startedAt < STOP_TOLERANCE_MS) return [];
+  // Se o carro começou a se arrastar antes dos 30 s, espera a confirmação do movimento lento
+  // em vez de abrir o modal com o veículo já em deslocamento.
+  if (trip.slowCandidateAt != null && (trip.slowCandidateAt - stop.startedAt) < STOP_TOLERANCE_MS) return [];
   const failedStage = closeStage(trip, stop.startedAt, null);
   stop.kind = 'long';
   stop.promptedAt = stop.startedAt + STOP_TOLERANCE_MS;
@@ -176,6 +215,8 @@ export function applyStageFix(trip, now, fix) {
   const actions = [];
 
   if (trip.stageState === 'moving') {
+    trip.slowCandidateAt = null;
+    trip.slowCandidateFix = null;
     const stage = currentStage(trip);
     if (stage) stage.maxSpeedKmh = Math.max(stage.maxSpeedKmh || 0, kmh);
     if (kmh < STOP_KMH) {
@@ -241,6 +282,35 @@ export function applyStageFix(trip, now, fix) {
   });
 
   if (confirmedMove) {
+    delete trip.stageStatePrevious;
+    return actions;
+  }
+
+  const slow = updateSlowCandidate(trip, now, fix, kmh);
+  if (slow) {
+    const at = slow.at;
+    const slowFix = slow.fix;
+    const stop = openStopOf(trip);
+    if (trip.stageState === 'briefStop' && stop && (at - stop.startedAt) <= STOP_TOLERANCE_MS) {
+      clearCandidates(trip);
+      const closed = closeStop(trip, at, 'moved');
+      if (closed) actions.push(action('stop_ended', { stop: closed }));
+      const stage = currentStage(trip);
+      trip.stageState = 'moving';
+      if (stage) stage.maxSpeedKmh = Math.max(stage.maxSpeedKmh || 0, slow.kmh);
+      actions.push(action('resumed_same_stage', { stage }));
+      delete trip.stageStatePrevious;
+      return actions;
+    }
+    clearCandidates(trip);
+    if (stop) {
+      stop.resolution = stop.resolution || 'new_stage';
+      const closed = closeStop(trip, at, stop.resolution);
+      if (closed) actions.push(action('stop_ended', { stop: closed }));
+    }
+    const stage = openStage(trip, at, slowFix, slow.kmh);
+    if (prevState === 'awaitingDecision') actions.push(action('decision_auto'));
+    actions.push(action('stage_started', { stage }));
     delete trip.stageStatePrevious;
     return actions;
   }

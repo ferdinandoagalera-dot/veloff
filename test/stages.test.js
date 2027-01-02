@@ -280,3 +280,99 @@ test('cenário 16: agrupamento do relatório coloca paradas dentro dos trechos s
   const ids = [...g.groups.values()].flat().map((s) => s.id);
   assert.equal(new Set(ids).size, g.stops.length);
 });
+
+const degPerMeter = 1 / 111320;
+function posFix(t, kmh, meters) {
+  return { t, kmh, lat: meters * degPerMeter, lon: 0, acc: 5 };
+}
+function runCreep(trip, from, ms, kmh = 3, startMeters = 0) {
+  const actions = [];
+  for (let dt = 0; dt <= ms; dt += 1000) {
+    const meters = startMeters + (kmh / 3.6) * (dt / 1000);
+    actions.push(...applyStageFix(trip, from + dt, posFix(from + dt, kmh, meters)));
+  }
+  return actions;
+}
+
+test('cenário 17: inicia atrás de ônibus a 3 km/h e abre a primeira etapa por movimento lento', () => {
+  const trip = newTrip();
+  const actions = runCreep(trip, T0, 15_000, 3);
+  assert.equal(trip.stageState, 'moving');
+  assert.equal(trip.stages.length, 1);
+  assert.equal(trip.stops.length, 0);
+  assert.equal(actions.some((a) => a.type === 'stage_started'), true);
+  assert.ok(trip.stages[0].startedAt <= T0 + 6_000);
+});
+
+test('cenário 18: micro-parada de 20 s seguida de arrasto a 3 km/h não abre decisão', () => {
+  const trip = newTrip();
+  runMove(trip, T0, T0 + 10_000);
+  for (let t = T0 + 11_000; t <= T0 + 31_000; t += 1000) applyStageFix(trip, t, posFix(t, 0, 0));
+  assert.equal(trip.stageState, 'briefStop');
+  const actions = runCreep(trip, T0 + 32_000, 15_000, 3);
+  assert.equal(trip.stageState, 'moving');
+  assert.equal(trip.stages.length, 1);
+  assert.equal(trip.stops.length, 1);
+  assert.equal(trip.stops[0].resolution, 'moved');
+  assert.equal(actions.some((a) => a.type === 'prompt_decision'), false);
+});
+
+test('cenário 19: veículo começa a se arrastar aos 27 s e evita modal de 30 s', () => {
+  const trip = newTrip();
+  runMove(trip, T0, T0 + 10_000);
+  for (let t = T0 + 11_000; t <= T0 + 38_000; t += 1000) applyStageFix(trip, t, posFix(t, 0, 0));
+  const stop = trip.stops[0];
+  assert.equal(stop.startedAt, T0 + 11_000);
+  applyStageFix(trip, T0 + 39_000, posFix(T0 + 39_000, 3, 0));
+  assert.equal(trip.stageState, 'briefStop');
+  // Antes/depois dos 30 s nominais o timer não pode abrir modal enquanto o arrasto está em confirmação.
+  assert.deepEqual(checkStageTimer(trip, T0 + 41_000), []);
+  const actions = runCreep(trip, T0 + 40_000, 5_000, 3, (3 / 3.6) * 1);
+  assert.equal(trip.stageState, 'moving');
+  assert.equal(actions.some((a) => a.type === 'prompt_decision'), false);
+  assert.equal(trip.stops[0].resolution, 'moved');
+  assert.equal(trip.stops[0].endedAt, T0 + 39_000);
+});
+
+test('cenário 20: parado há mais de 30 s e trânsito começa a andar a 3 km/h fecha modal e abre nova etapa', () => {
+  const trip = newTrip();
+  runMove(trip, T0, T0 + 10_000);
+  for (let t = T0 + 11_000; t <= T0 + 42_000; t += 1000) applyStageFix(trip, t, posFix(t, 0, 0));
+  assert.equal(trip.stageState, 'awaitingDecision');
+  const actions = runCreep(trip, T0 + 43_000, 10_000, 3);
+  assert.equal(trip.stageState, 'moving');
+  assert.equal(trip.stages.length, 2);
+  assert.equal(trip.stops[0].resolution, 'new_stage');
+  assert.equal(actions.some((a) => a.type === 'decision_auto'), true);
+  assert.equal(actions.some((a) => a.type === 'stage_started'), true);
+});
+
+test('cenário 21: após escolher Nova etapa, arrasto a 3 km/h abre a etapa seguinte', () => {
+  const trip = newTrip();
+  runMove(trip, T0, T0 + 10_000);
+  for (let t = T0 + 11_000; t <= T0 + 42_000; t += 1000) applyStageFix(trip, t, posFix(t, 0, 0));
+  decideStage(trip, 'new_stage', T0 + 43_000);
+  assert.equal(trip.stageState, 'awaitingMovement');
+  runCreep(trip, T0 + 44_000, 10_000, 3);
+  assert.equal(trip.stageState, 'moving');
+  assert.equal(trip.stages.length, 2);
+  assert.equal(trip.stops[0].endedAt, T0 + 44_000);
+});
+
+test('cenário 22: ruído de velocidade parado sem deslocamento não abre etapa', () => {
+  const trip = newTrip();
+  for (let t = T0; t <= T0 + 30_000; t += 1000) {
+    applyStageFix(trip, t, { t, kmh: 2, lat: 0, lon: 0, acc: 5 });
+  }
+  assert.equal(trip.stageState, 'awaitingMovement');
+  assert.equal(trip.stages.length, 0);
+  assert.equal(trip.stops.length, 0);
+});
+
+test('cenário 23: arrasto lento a 2 km/h também é confirmado por deslocamento', () => {
+  const trip = newTrip();
+  runCreep(trip, T0, 15_000, 2);
+  assert.equal(trip.stageState, 'moving');
+  assert.equal(trip.stages.length, 1);
+  assert.equal(trip.stages[0].startedAt, T0);
+});

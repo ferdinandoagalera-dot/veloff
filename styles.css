@@ -2291,3 +2291,11 @@ body.focus-mode { padding-bottom: 0 !important; }
 .sync-dot.is-red .wifi-on { display: none; }
 .sync-dot-ico svg { display: block; }
 .sync-pill-txt { white-space: nowrap; }
+.voice-command-modal { z-index: 95; }
+.voice-command-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.voice-command-grid .btn { min-height: 54px; font-size: 0.86rem; font-weight: 800; letter-spacing: 0.04em; }
+.voice-command-transcript { font-size: clamp(1rem, 4vw, 1.3rem); font-weight: 700; padding: 10px 12px; min-height: 0; }
+.voice-command-modal .dest-voice-status { min-height: 2.8em; }
+@media (max-width: 360px) {
+  .voice-command-grid { grid-template-columns: 1fr; }
+}

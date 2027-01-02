@@ -438,6 +438,23 @@
   </div>
 </div>
 
+<section id="voiceMenuModal" class="dest-voice-modal voice-command-modal hidden" role="dialog" aria-modal="true" aria-labelledby="voiceMenuTitle" aria-describedby="voiceMenuStatus">
+  <div class="dest-voice-card">
+    <button id="voiceMenuCloseBtn" class="icon-btn dest-voice-close" type="button" aria-label="Fechar menu por voz">✕</button>
+    <div class="dest-voice-kicker">MENU POR VOZ</div>
+    <h2 id="voiceMenuTitle" class="dest-voice-title">O que você quer fazer?</h2>
+    <div id="voiceMenuStatus" class="dest-voice-status" role="status" aria-live="polite">Ouvindo… diga parar, pausar, vídeo ou ponto.</div>
+    <div id="voiceMenuTranscript" class="dest-voice-text voice-command-transcript hidden" aria-live="polite"></div>
+    <div class="voice-command-grid">
+      <button id="voiceMenuEndBtn" class="btn btn-danger" type="button">PARAR</button>
+      <button id="voiceMenuPauseBtn" class="btn btn-ghost" type="button">PAUSAR</button>
+      <button id="voiceMenuVideoBtn" class="btn btn-ghost" type="button">VÍDEO</button>
+      <button id="voiceMenuPointBtn" class="btn btn-ghost" type="button">PONTO</button>
+    </div>
+    <div class="field-hint">Diga <b>MENU</b> a qualquer momento. Depois fale uma opção. Em <b>Ponto</b>, diga em seguida o que é esse ponto.</div>
+  </div>
+</section>
+
 <div id="overlay" class="overlay hidden"></div>
 
 <section id="startSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="startSheetTitle">
