@@ -2057,7 +2057,8 @@ button.build-tag:hover, button.build-tag:focus-visible { background: rgba(0, 245
 .history-head b { color: var(--cyan); font-family: var(--font-num); }
 .history-head code { font-size: 0.72rem; }
 .history-subject { font-weight: 700; line-height: 1.35; }
-.history-body { font-size: 0.85rem; color: var(--muted); white-space: pre-line; line-height: 1.4; }
+.history-body { font-size: 0.85rem; color: var(--muted); line-height: 1.4; }
+.history-item .history-body { white-space: pre-line; }
 
 /* Placa obrigatória no primeiro uso */
 .plate-gate-label { display: block; margin-top: 18px; font-family: var(--font-num); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.14em; color: var(--cyan); }
@@ -2306,7 +2307,7 @@ body.focus-mode { padding-bottom: 0 !important; }
 .photo-status { color: #fff; font: 800 0.9rem/1.2 system-ui, sans-serif; }
 
 /* Galeria de fotos */
-.photo-grid { white-space: normal; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .photo-item { margin: 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--stroke); background: rgba(18, 25, 60, 0.75); }
 .photo-item > button { display: block; width: 100%; padding: 0; border: 0; background: #05060d; cursor: pointer; }
 .photo-item img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
@@ -2314,9 +2315,55 @@ body.focus-mode { padding-bottom: 0 !important; }
 .photo-item figcaption b { color: var(--text); }
 .photo-item figcaption a { color: var(--cyan); }
 .photo-item-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
-.photo-viewer { max-width: 100vw; max-height: 100dvh; margin: auto; padding: 0; border: 0; background: transparent; }
-.photo-viewer img { display: block; max-width: 100vw; max-height: 100dvh; }
+.photo-viewer { width: min(100vw, 760px); max-width: 100vw; max-height: 100dvh; margin: auto; padding: 0; border: 0; border-radius: 18px; background: #0a0f27; color: var(--text); overflow-y: auto; }
+.photo-viewer > img { display: block; width: 100%; max-height: 62dvh; object-fit: contain; background: #05060d; }
+.photo-viewer-close { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 2; background: rgba(5, 6, 13, 0.85); }
+.photo-viewer-info { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px max(18px, env(safe-area-inset-bottom)); font-size: 0.86rem; color: #dbe2ff; }
+.photo-viewer-info b { font-size: 1rem; color: #fff; }
+.photo-viewer-info [data-viewer-meta] { display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.photo-viewer-info a { color: var(--cyan); }
+.photo-viewer-map { height: 230px; border-radius: 14px; overflow: hidden; border: 1px solid var(--stroke); z-index: 0; }
 .photo-viewer::backdrop { background: rgba(0, 0, 0, 0.92); }
+
+/* Galeria do trajeto */
+.gallery-links, .gallery-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.gallery-tabs .mini-btn { flex: 1; min-height: 44px; font-size: 0.82rem; }
+.gallery-tabs .mini-btn[aria-pressed="true"] { border-color: var(--cyan); background: rgba(0, 245, 255, 0.14); color: #fff; }
+.gallery-trip-select { width: 100%; min-height: 46px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--stroke); background: #0d122c; color: var(--text); font: inherit; font-size: 0.86rem; }
+.gallery-items { display: flex; flex-direction: column; gap: 10px; }
+.gallery-item { padding: 11px 12px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(13, 18, 44, 0.65); display: flex; flex-direction: column; gap: 10px; }
+.gallery-item.is-active { border-color: #ffb020; }
+.gallery-item-head { display: flex; align-items: center; gap: 10px; }
+.gallery-item-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.gallery-item-head b { color: var(--text); }
+.gallery-num { flex: 0 0 auto; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #ffb020; color: #05060d; font: 800 0.76rem/1 var(--font-num); }
+.gallery-num.mark { background: #2dffb3; }
+.gallery-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gallery-shots button { position: relative; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: #05060d; cursor: pointer; }
+.gallery-shots img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.gallery-shots span { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px; background: rgba(5, 6, 13, 0.75); color: #fff; font-size: 0.7rem; font-weight: 700; }
+.gallery-map-marker { display: grid; place-items: center; }
+.gallery-map-marker img { width: 52px; height: 52px; object-fit: cover; border-radius: 12px; border: 3px solid #ffb020; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
+.gallery-map-marker img + .gallery-num { position: absolute; top: -9px; right: -9px; width: 22px; height: 22px; }
+
+/* Tela VOZ */
+.voice-train-top { display: flex; flex-direction: column; gap: 6px; padding: 2px 18px 10px; border-bottom: 1px solid rgba(120, 140, 255, 0.14); flex: 0 0 auto; }
+.voice-train-status { font-weight: 700; color: #fff; }
+.voice-train-heard { min-height: 1.4em; color: var(--cyan); font-weight: 700; overflow-wrap: anywhere; }
+.voice-train-progress { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.84rem; color: #dbe2ff; }
+.voice-train-list { display: flex; flex-direction: column; gap: 10px; }
+.voice-train-item { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--stroke); background: rgba(13, 18, 44, 0.65); }
+.voice-train-item.is-heard { border-color: rgba(45, 255, 179, 0.6); }
+.voice-train-name { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.voice-train-name b { font-size: 1rem; }
+.voice-train-item.is-heard .voice-train-name b { color: #2dffb3; }
+.voice-train-name small { color: var(--muted); text-align: right; }
+.voice-train-item p { margin: 4px 0 9px; font-size: 0.86rem; line-height: 1.4; color: #cfd8f5; }
+.voice-train-words { display: flex; flex-wrap: wrap; gap: 7px; }
+.voice-word { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--stroke); font-size: 0.9rem; font-weight: 700; color: #dce3ff; transition: background 0.2s ease, color 0.2s ease; }
+.voice-word.is-heard { background: #2dffb3; border-color: #2dffb3; color: #05231a; }
+.voice-word .tick { font-style: normal; }
+.voice-word.is-heard .tick { margin-left: 6px; }
 
 .voice-command-modal { z-index: 95; }
 .voice-command-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }

@@ -33,7 +33,9 @@ O reconhecimento roda no aparelho, sem internet, depois de baixar o pacote de vo
 - **FOTO**: a qualquer momento, com ou sem trajeto. Fotografa com a câmera traseira e a frontal e guarda com as coordenadas.
 - **MENU**: com trajeto em andamento. Depois: parar, pausar, retomar, vídeo, ponto, foto ou fechar.
 
-As fotos ficam só no aparelho, em Trajetos > Fotos e no detalhe do trajeto.
+Em Menu > VOZ ficam todas as palavras (`js/voice-words.js`), o que cada comando faz e um treino que marca as palavras reconhecidas. No treino nenhum comando é executado.
+
+As fotos ficam só no aparelho. Em Trajetos há duas galerias: a do trajeto (mapa com as fotos e os pontos marcados) e a de fotos (cada foto com o trajeto e o local).
 
 ## Mostrador
 

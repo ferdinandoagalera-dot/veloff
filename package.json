@@ -8,7 +8,8 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
-    "deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1"
+    "deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1",
+    "deploy:linux": "./deploy.sh"
   },
   "engines": {
     "node": ">=24"

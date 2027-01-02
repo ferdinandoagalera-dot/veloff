@@ -17,7 +17,7 @@ export const TOUR_STEPS = [
 
 const WELCOME_KEY = 'veloff.welcome.seen';
 // Aumente quando o texto mudar: quem já usa o app vê as boas-vindas de novo, uma vez.
-const WELCOME_VERSION = '2';
+const WELCOME_VERSION = '3';
 
 // Modal de boas-vindas (primeira abertura): explica o que o sistema faz. Ao fechar, chama onDone.
 export function showWelcome(onDone) {
@@ -38,11 +38,12 @@ export function showWelcome(onDone) {
         <ul class="welcome-list">
           <li><b>Diga FOTO.</b> A qualquer momento, com ou sem trajeto, o app tira uma foto da câmera traseira e uma da frontal e guarda com o local. O velocímetro não para.</li>
           <li><b>Diga MENU.</b> Com um trajeto em andamento, abre o menu por voz. Depois diga: parar, pausar, retomar, vídeo, ponto ou foto.</li>
+          <li><b>Treine a voz.</b> Em Menu, VOZ, veja todas as palavras e o que cada uma faz. Fale em qualquer ordem: a palavra reconhecida fica verde.</li>
           <li><b>Microfone e câmera.</b> Ao tocar em Começar, o celular pede o microfone. Os comandos são ouvidos só com o app aberto na tela. O pacote de voz (31 MB) é baixado uma vez; prefira o Wi-Fi.</li>
           <li><b>Velocidade e quilômetros.</b> Andando, com ou sem trajeto, o rodapé mostra os quilômetros percorridos hoje. O número fica verde quando faltam 10% para chegar ao destino. Parado e sem trajeto, fica só o velocímetro. Na tela cheia a contagem continua.</li>
           <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta. A busca do endereço precisa de internet.</li>
           <li><b>Funciona offline.</b> Sem internet, o velocímetro, o trajeto, as fotos e os comandos de voz continuam funcionando. O registro do trajeto é enviado ao portal quando a internet voltar.</li>
-          <li><b>Histórico e fotos.</b> Em Trajetos ficam o traçado e o resumo de cada um, e o botão Fotos. As fotos ficam só neste aparelho.</li>
+          <li><b>Histórico e galerias.</b> Em Trajetos ficam o traçado e o resumo de cada um. A Galeria do trajeto mostra no mapa as fotos e os pontos marcados; a Galeria de fotos mostra cada foto com o trajeto e o local. As fotos ficam só neste aparelho.</li>
           <li><b>Avisos por voz.</b> Avisa a velocidade e os marcos do trajeto (pode ser desligado nos ajustes).</li>
           <li><b>Transmissão ao vivo.</b> Com a placa cadastrada, a câmera transmite para o painel de monitoramento. A transmissão para quando você toca em parar.</li>
         </ul>

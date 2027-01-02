@@ -19,6 +19,7 @@ import { odometerStep } from './js/odometer.js';
 import {
   offlineVoiceStatus, onOfflineVoiceStatus, offlineVoiceSupported, loadOfflineVoice, listenOffline,
 } from './js/voice-offline.js';
+import { VOICE_COMMANDS, VOICE_WORDS } from './js/voice-words.js';
 import {
   addPhoto, getPhoto, getAllPhotos, getTripPhotos, deletePhoto, detachTripPhotos, capturePhoto, grabFrame, SETTLE_MS,
 } from './js/photos.js';
@@ -2047,6 +2048,7 @@ function closeSheets(opts = {}) {
     setTimeout(() => { menu.classList.remove('closing'); closeSheets({ skipAnim: true }); }, 220);
     return;
   }
+  stopVoiceTraining();
   stopDestVoice();
   closeDestVoiceModal({ restoreFocus: false });
   activeSheetId = null;
@@ -2468,11 +2470,17 @@ function denyVoiceCommands() {
   voiceCmd.rec = null;
   closeVoiceMenu({ restoreFocus: false });
   showToast('Permissão de microfone negada para comandos de voz.', 4200, 'alert');
+  voiceTraining.denied = true;
+  renderVoiceTrainingStatus();
 }
 
 function onVoiceTranscript(finalText, interim = '') {
   if (Date.now() < voiceCmd.suppressUntil) return;
   const shown = `${finalText} ${interim}`.trim();
+  if (voiceTraining.active) {
+    hearVoiceTraining(shown, finalText);
+    return;
+  }
   if (shown && voiceMenuOpen() && voiceCmd.mode !== 'wake') setVoiceMenuTranscript(shown);
   if (finalText) {
     voiceCmd.lastText = finalText;
@@ -2521,9 +2529,9 @@ function ensureVoiceRecognition() {
     startOfflineRecognition();
     return;
   }
-  // Reserva: voz do navegador, que depende de internet. Só durante o trajeto.
+  // Reserva: voz do navegador, que depende de internet. Só durante o trajeto ou o treino.
   const trip = state.activeTrip;
-  if (!trip || trip.status === 'finished') return;
+  if (!voiceTraining.active && (!trip || trip.status === 'finished')) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;
   let rec;
@@ -2609,6 +2617,7 @@ function renderVoiceEngineInfo() {
 
 onOfflineVoiceStatus((status) => {
   renderVoiceEngineInfo();
+  renderVoiceTrainingStatus();
   if (status !== 'ready' || !voiceCmd.active) return;
   // Motor pronto: troca a voz do navegador pela offline.
   stopVoiceRecognition({ keepActive: true });
@@ -2656,6 +2665,94 @@ function stopVoiceCommands() {
   closeVoiceMenu({ restoreFocus: false });
   setVoiceMode('wake');
   setVoiceMenuTranscript('');
+}
+
+/* ---------- Tela VOZ: lista dos comandos e treino ---------- */
+
+const VOICE_TRAIN_KEY = 'veloff.voice.trained';
+const voiceTraining = { active: false, denied: false, heard: new Set() };
+const TRAIN_WORDS = new Set(VOICE_WORDS.map(normalizeVoiceText));
+
+function renderVoiceTrainingStatus() {
+  if (!voiceTraining.active) return;
+  const off = !state.settings.voiceCommands;
+  const text = {
+    idle: 'Preparando a voz…',
+    loading: 'Preparando a voz… Na primeira vez baixa 31 MB.',
+    ready: 'Ouvindo… fale uma palavra da lista.',
+    error: 'Não consegui preparar a voz. Confira a internet e abra esta tela de novo.',
+  };
+  let status = offlineVoiceSupported() ? text[offlineVoiceStatus()] : 'Ouvindo pela voz do navegador, que precisa de internet.';
+  if (voiceTraining.denied) status = 'Microfone bloqueado. Libere o microfone nas permissões do navegador e abra esta tela de novo.';
+  if (off) status = 'Os comandos de voz estão desligados.';
+  $id('voiceTrainStatus').textContent = status;
+  $id('voiceTrainEnableBtn').classList.toggle('hidden', !off);
+}
+
+function renderVoiceTrainingMarks() {
+  const { heard } = voiceTraining;
+  $id('voiceTrainList').querySelectorAll('.voice-train-item').forEach((item) => {
+    let any = false;
+    item.querySelectorAll('[data-voice-word]').forEach((chip) => {
+      const ok = heard.has(chip.dataset.voiceWord);
+      any ||= ok;
+      chip.classList.toggle('is-heard', ok);
+      chip.querySelector('.tick').textContent = ok ? '✓' : '';
+    });
+    item.classList.toggle('is-heard', any);
+  });
+  const total = TRAIN_WORDS.size;
+  $id('voiceTrainCount').textContent = heard.size === total
+    ? `Todas as ${total} palavras reconhecidas!`
+    : `${heard.size} de ${total} palavras reconhecidas`;
+}
+
+function hearVoiceTraining(shown, finalText) {
+  if (shown) $id('voiceTrainHeard').textContent = `Ouvi: ${shown}`;
+  const words = normalizeVoiceText(finalText).split(' ').filter((word) => TRAIN_WORDS.has(word));
+  if (!words.length) return;
+  words.forEach((word) => voiceTraining.heard.add(word));
+  try { localStorage.setItem(VOICE_TRAIN_KEY, JSON.stringify([...voiceTraining.heard])); } catch { /* modo privado */ }
+  renderVoiceTrainingMarks();
+  vibrate(20);
+  $id('voiceTrainList').querySelector(`[data-voice-word="${words.at(-1)}"]`)
+    ?.closest('.voice-train-item').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function openVoiceTraining() {
+  closeVoiceMenu({ restoreFocus: false });
+  openSheet('voiceSheet');
+  let saved = [];
+  try { saved = JSON.parse(localStorage.getItem(VOICE_TRAIN_KEY)) || []; } catch { /* recomeça do zero */ }
+  voiceTraining.heard = new Set(saved.filter((word) => TRAIN_WORDS.has(word)));
+  voiceTraining.active = true;
+  voiceTraining.denied = false;
+  $id('voiceTrainHeard').textContent = '';
+  $id('voiceTrainList').innerHTML = VOICE_COMMANDS.map((command) => `<div class="voice-train-item">
+      <div class="voice-train-name"><b>${escapeHtml(command.title)}</b><small>${escapeHtml(command.when)}</small></div>
+      <p>${escapeHtml(command.desc)}</p>
+      <div class="voice-train-words">${command.words.map((word) => `<span class="voice-word" data-voice-word="${normalizeVoiceText(word)}">${escapeHtml(word)}<i class="tick"></i></span>`).join('')}</div>
+    </div>`).join('');
+  renderVoiceTrainingMarks();
+  startVoiceCommands();
+  renderVoiceTrainingStatus();
+}
+
+// Chamado ao fechar qualquer folha: os comandos voltam a valer.
+function stopVoiceTraining() {
+  if (!voiceTraining.active) return;
+  voiceTraining.active = false;
+  voiceCmd.lastText = '';
+  // A voz do navegador só fica ligada fora do trajeto durante o treino.
+  if (!state.activeTrip && offlineVoiceStatus() !== 'ready') stopVoiceRecognition({ keepActive: true });
+}
+
+function enableVoiceFromTraining() {
+  state.settings = normalizeSettings({ ...state.settings, voiceCommands: true });
+  saveSettingsLocal(state.settings);
+  el.voiceCommandsCheck.checked = true;
+  startVoiceCommands();
+  renderVoiceTrainingStatus();
 }
 
 function openVoiceMenu({ announce = true } = {}) {
@@ -5627,12 +5724,7 @@ async function refreshHistoryList() {
 }
 
 function renderHistoryList() {
-  if (state.detailMap) {
-    try { state.detailMap.remove(); } catch { /* ignore */ }
-    state.detailMap = null;
-    state.detailStopMarkers = null;
-    state.detailMapBounds = null;
-  }
+  clearDetailMap();
   state.historyView = 'list';
   state.detailData = null;
   el.historyTitle.textContent = 'Trajetos';
@@ -5642,7 +5734,10 @@ function renderHistoryList() {
     <span>${trips.length} trajeto(s)${pendingTotal ? ` · ${pendingTotal} bloco(s) aguardando envio` : ''}</span>
     <span>${state.netOnline ? 'Servidor disponível' : 'Somente dados locais'}</span>
     <span>Hoje: ${fmt1(kmToday() / 1000)} km · sem trajeto: ${fmt1(freeTodayM() / 1000)} km</span>
-    <button class="mini-btn" type="button" data-photos-open>📸 Fotos</button>
+    <span class="gallery-links">
+      <button class="mini-btn" type="button" data-gallery="trip">🗺 Galeria do trajeto</button>
+      <button class="mini-btn" type="button" data-gallery="photos">📸 Galeria de fotos</button>
+    </span>
   </div>`;
   if (!trips.length) {
     el.historyBody.innerHTML = `${toolbar}<div class="empty-state">Nenhum trajeto registrado ainda.<br>Toque no número da velocidade para iniciar o primeiro.</div>`;
@@ -5823,6 +5918,7 @@ function renderHistoryDetail(data) {
         <div class="detail-sub">${escapeHtml(fmtDateTime(trip.startedAt))}${trip.endedAt ? ` → ${escapeHtml(fmtDateTime(trip.endedAt))}` : ''} · ${escapeHtml(info.label)}${data.remoteOnly ? ' · somente servidor' : ''}</div>
       </div>
       <div class="detail-actions">
+        <button class="mini-btn" type="button" data-gallery="trip" data-gallery-trip="${escapeHtml(trip.id)}">🗺 Galeria</button>
         <button class="mini-btn" type="button" data-action="export-csv">Exportar CSV</button>
         <button class="mini-btn" type="button" data-action="export-txt">Exportar TXT</button>
         ${data.isActive ? '' : '<button class="mini-btn danger" type="button" data-action="delete-trip">Excluir</button>'}
@@ -5867,12 +5963,21 @@ function renderHistoryDetail(data) {
 
 let galleryUrls = [];
 
-function photoCardsHtml(photos) {
+function releaseGalleryUrls() {
   galleryUrls.forEach((url) => URL.revokeObjectURL(url));
   galleryUrls = [];
+}
+
+function thumbUrl(photo) {
+  const url = URL.createObjectURL(photo.thumb);
+  galleryUrls.push(url);
+  return url;
+}
+
+function photoCardsHtml(photos) {
+  releaseGalleryUrls();
   return `<div class="photo-grid">${photos.map((p) => {
-    const url = URL.createObjectURL(p.thumb);
-    galleryUrls.push(url);
+    const url = thumbUrl(p);
     const id = escapeHtml(p.id);
     const place = p.lat == null
       ? '<span>Sem localização</span>'
@@ -5882,6 +5987,7 @@ function photoCardsHtml(photos) {
       <figcaption>
         <b>${PHOTO_LABEL[p.facing]} · ${escapeHtml(fmtDateTime(p.t))}</b>
         <span>${escapeHtml(p.tripId ? p.tripName || 'Trajeto' : 'Sem trajeto')}</span>
+        ${p.place ? `<span>${escapeHtml(p.place)}</span>` : ''}
         ${place}
         <span class="photo-item-actions">
           <button class="mini-btn" type="button" data-photo-save="${id}">Baixar</button>
@@ -5892,14 +5998,201 @@ function photoCardsHtml(photos) {
   }).join('')}</div>`;
 }
 
+function galleryTabsHtml(current) {
+  const tab = (id, label) => `<button class="mini-btn" type="button" data-gallery="${id}" aria-pressed="${id === current}">${label}</button>`;
+  return `<div class="gallery-tabs">${tab('trip', '🗺 Por trajeto')}${tab('photos', '📸 Fotos')}</div>`;
+}
+
 async function renderPhotosView() {
   state.historyView = 'photos';
-  el.historyTitle.textContent = 'Fotos';
+  el.historyTitle.textContent = 'Galeria de fotos';
   const photos = await getAllPhotos();
   if (state.historyView !== 'photos') return;
-  el.historyBody.innerHTML = photos.length
-    ? `<div class="history-inner"><div class="history-toolbar"><span>${photos.length} foto(s), só neste aparelho</span></div>${photoCardsHtml(photos)}</div>`
-    : '<div class="history-inner"><div class="empty-state">Nenhuma foto ainda.<br>Diga FOTO ou use Foto no menu.</div></div>';
+  clearDetailMap();
+  const body = photos.length
+    ? `<div class="history-toolbar"><span>${photos.length} foto(s), só neste aparelho. Toque na foto para ver o trajeto e o local.</span></div>${photoCardsHtml(photos)}`
+    : '<div class="empty-state">Nenhuma foto ainda.<br>Diga FOTO ou use Foto no menu.</div>';
+  el.historyBody.innerHTML = `<div class="history-inner">${galleryTabsHtml('photos')}${body}</div>`;
+}
+
+// Registros do trajeto em ordem: as duas fotos de um mesmo comando viram um item só; pontos marcados entram junto.
+function tripGalleryItems(photos, events) {
+  const shots = new Map();
+  for (const p of photos) {
+    const item = shots.get(p.shotId) || { kind: 'photo', t: p.t, photos: [] };
+    item.photos.push(p);
+    item.t = Math.min(item.t, p.t);
+    if (p.lat != null) item.coord = [p.lat, p.lon];
+    item.place ||= p.place;
+    shots.set(p.shotId, item);
+  }
+  for (const item of shots.values()) item.photos.sort((a, b) => a.t - b.t);
+  const marks = events.filter((ev) => ev.type === 'mark').map((ev) => ({
+    kind: 'mark', t: ev.t, photos: [], note: ev.data?.note || '',
+    coord: Number.isFinite(ev.data?.lat) && Number.isFinite(ev.data?.lon) ? [ev.data.lat, ev.data.lon] : null,
+  }));
+  return [...shots.values(), ...marks].sort((a, b) => a.t - b.t);
+}
+
+async function renderTripGallery(tripId = null) {
+  state.historyView = 'tripGallery';
+  el.historyTitle.textContent = 'Galeria do trajeto';
+  const allPhotos = await getAllPhotos();
+  if (!state.historyTrips.length) await refreshHistoryList().catch(() => {});
+  if (state.historyView !== 'tripGallery') return;
+  const counts = new Map();
+  for (const p of allPhotos) if (p.tripId) counts.set(p.tripId, (counts.get(p.tripId) || 0) + 1);
+  const trips = state.historyTrips;
+  const id = tripId || (trips.find((t) => counts.has(t.id)) || trips[0])?.id;
+  clearDetailMap();
+  releaseGalleryUrls();
+  if (!id) {
+    el.historyBody.innerHTML = `<div class="history-inner">${galleryTabsHtml('trip')}<div class="empty-state">Nenhum trajeto registrado ainda.</div></div>`;
+    return;
+  }
+  state.historyTripId = id;
+  const options = trips.map((t) => `<option value="${escapeHtml(t.id)}"${t.id === id ? ' selected' : ''}>${escapeHtml(`${t.name || 'Trajeto'} · ${fmtDateTime(t.startedAt)}${counts.has(t.id) ? ` · ${counts.get(t.id)} foto(s)` : ''}`)}</option>`).join('');
+  el.historyBody.innerHTML = `<div class="history-inner">${galleryTabsHtml('trip')}
+    <select class="gallery-trip-select" data-gallery-select aria-label="Escolher trajeto">${options}</select>
+    <div class="detail-map-wrap">
+      <div id="detailMap" class="detail-map"></div>
+      <button class="mini-btn detail-map-reset hidden" type="button" data-action="map-reset">Trajeto todo</button>
+    </div>
+    <div id="galleryItems" class="gallery-items"><div class="empty-state">Carregando trajeto…</div></div>
+  </div>`;
+  const list = $id('galleryItems');
+  let data;
+  try {
+    data = await loadDetailData(id);
+  } catch {
+    if (list.isConnected) list.innerHTML = '<div class="empty-state">Não consegui abrir este trajeto. Se ele está só no servidor, precisa de internet.</div>';
+    return;
+  }
+  if (!list.isConnected) return;
+  state.detailData = data;
+  const items = tripGalleryItems(allPhotos.filter((p) => p.tripId === id), data.events || []);
+  list.innerHTML = items.length
+    ? items.map((item, i) => `<article class="gallery-item" data-gallery-item="${i}">
+        <div class="gallery-item-head"><span class="gallery-num ${item.kind}">${i + 1}</span>
+          <div><b>${item.kind === 'photo' ? 'Foto' : `Ponto${item.note ? `: ${escapeHtml(item.note)}` : ' marcado'}`}</b>
+          <small>${escapeHtml(fmtDateTime(item.t))}${item.place ? ` · ${escapeHtml(item.place)}` : ''}</small></div>
+          ${item.coord ? `<button class="mini-btn" type="button" data-gallery-focus="${i}">Ver no mapa</button>` : '<small>Sem localização</small>'}
+        </div>
+        ${item.photos.length ? `<div class="gallery-shots">${item.photos.map((p) => `<button type="button" data-photo-open="${escapeHtml(p.id)}" aria-label="Abrir foto ${PHOTO_LABEL[p.facing].toLowerCase()}"><img src="${thumbUrl(p)}" alt=""><span>${PHOTO_LABEL[p.facing]}</span></button>`).join('')}</div>` : ''}
+      </article>`).join('')
+    : '<div class="empty-state">Este trajeto não tem fotos nem pontos marcados.<br>Durante o trajeto, diga FOTO ou marque um PONTO.</div>';
+  initDetailMap(data, items);
+}
+
+function highlightGalleryItem(index) {
+  el.historyBody.querySelectorAll('.gallery-item').forEach((node) => {
+    const hit = node.dataset.galleryItem === String(index);
+    node.classList.toggle('is-active', hit);
+    if (hit) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
+function addGalleryMarkers(map, items, bounds) {
+  map._galleryMarkers = items.map((item, i) => {
+    if (!item.coord) return null;
+    const thumb = item.photos[0];
+    const icon = L.divIcon({
+      className: 'gallery-map-marker',
+      html: `${thumb ? `<img src="${thumbUrl(thumb)}" alt="">` : ''}<span class="gallery-num ${item.kind}">${i + 1}</span>`,
+      iconSize: thumb ? [52, 52] : [28, 28],
+    });
+    const title = item.kind === 'photo' ? `Foto ${i + 1}` : `Ponto ${i + 1}`;
+    bounds.extend(item.coord);
+    return L.marker(item.coord, { icon, title, riseOnHover: true })
+      .addTo(map)
+      .bindTooltip(escapeHtml(item.note || title), { direction: 'top', offset: [0, thumb ? -26 : -14] })
+      .on('click', () => {
+        highlightGalleryItem(i);
+        if (thumb) openPhotoViewer(thumb);
+      });
+  });
+}
+
+function focusGalleryItem(index) {
+  const marker = state.detailMap?._galleryMarkers?.[index];
+  if (!marker) {
+    showToast('Mapa indisponível neste aparelho');
+    return;
+  }
+  highlightGalleryItem(index);
+  state.detailMap.setView(marker.getLatLng(), Math.max(state.detailMap.getZoom(), 17), { animate: false });
+  marker.openTooltip();
+  $id('detailMap').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function photoMeta(photo) {
+  const lines = [
+    photo.tripId ? `Trajeto: ${photo.tripName || 'sem nome'}` : 'Sem trajeto',
+    `${fmtDateTime(photo.t)}${photo.kmh > 0 ? ` · ${photo.kmh} km/h` : ''}`,
+  ];
+  if (photo.place) lines.push(`Local: ${photo.place}`);
+  return lines.map((line) => `<span>${escapeHtml(line)}</span>`).join('');
+}
+
+// Foto grande com o trajeto e o local onde foi tirada.
+async function openPhotoViewer(photo) {
+  const url = URL.createObjectURL(photo.blob);
+  const id = escapeHtml(photo.id);
+  const viewer = document.createElement('dialog');
+  let map = null;
+  viewer.className = 'photo-viewer';
+  viewer.setAttribute('aria-label', `Foto ${PHOTO_LABEL[photo.facing].toLowerCase()}`);
+  viewer.innerHTML = `<button class="icon-btn photo-viewer-close" type="button" data-viewer-close aria-label="Fechar">✕</button>
+    <img src="${url}" alt="Foto ${PHOTO_LABEL[photo.facing].toLowerCase()}">
+    <div class="photo-viewer-info">
+      <b>Foto ${PHOTO_LABEL[photo.facing].toLowerCase()}</b>
+      <div data-viewer-meta>${photoMeta(photo)}</div>
+      ${photo.lat == null ? '<span>Sem localização: o GPS não tinha sinal nessa hora.</span>' : `<a href="https://www.google.com/maps?q=${photo.lat},${photo.lon}" target="_blank" rel="noopener">${photo.lat.toFixed(5)}, ${photo.lon.toFixed(5)}</a>
+      <div class="photo-viewer-map"></div>`}
+      <div class="photo-item-actions">
+        <button class="mini-btn" type="button" data-photo-save="${id}">Baixar</button>
+        ${photo.tripId ? `<button class="mini-btn" type="button" data-viewer-trip="${escapeHtml(photo.tripId)}">Ver galeria do trajeto</button>` : ''}
+      </div>
+    </div>`;
+  viewer.addEventListener('click', (e) => {
+    const tripBtn = e.target.closest('[data-viewer-trip]');
+    if (tripBtn) renderTripGallery(tripBtn.dataset.viewerTrip).catch(() => {});
+    if (tripBtn || e.target === viewer || e.target.closest('[data-viewer-close]')) viewer.close();
+    else handlePhotoClick(e.target).catch(() => {});
+  });
+  viewer.addEventListener('close', () => {
+    map?.remove();
+    map = null;
+    viewer.remove();
+    URL.revokeObjectURL(url);
+  });
+  document.body.append(viewer);
+  viewer.showModal();
+  if (photo.lat == null) return;
+
+  const spot = [photo.lat, photo.lon];
+  if (window.L) {
+    map = createMap(viewer.querySelector('.photo-viewer-map'));
+    map.setView(spot, 16);
+    L.circleMarker(spot, { radius: 9, color: '#fff', fillColor: '#ffb020', fillOpacity: 1, weight: 3 }).addTo(map).bindTooltip('Local da foto');
+    if (photo.tripId) {
+      const data = await loadDetailData(photo.tripId).catch(() => null);
+      if (data && map) {
+        const bounds = L.latLngBounds([spot]);
+        drawTrack(map, data, bounds);
+        // Sem animação: fechar a foto no meio do zoom quebraria o mapa.
+        map.fitBounds(bounds.pad(0.15), { maxZoom: 16, animate: false });
+      }
+    }
+  }
+  if (!photo.place && navigator.onLine) {
+    const place = await reverseGeocode(photo.lat, photo.lon).catch(() => null);
+    if (!place?.name) return;
+    photo.place = [place.name, place.state].filter(Boolean).join(', ');
+    // A foto pode ter sido excluída enquanto o endereço era buscado.
+    if (await getPhoto(photo.id)) await addPhoto(photo);
+    if (viewer.isConnected) viewer.querySelector('[data-viewer-meta]').innerHTML = photoMeta(photo);
+  }
 }
 
 async function fillDetailPhotos(tripId) {
@@ -5930,17 +6223,7 @@ async function handlePhotoClick(target) {
   } else if (photoSave) {
     downloadBlob(`veloff-foto-${timestampSlug(photo.t)}-${PHOTO_LABEL[photo.facing].toLowerCase()}.jpg`, photo.blob);
   } else {
-    const url = URL.createObjectURL(photo.blob);
-    const viewer = document.createElement('dialog');
-    viewer.className = 'photo-viewer';
-    const img = new Image();
-    img.src = url;
-    img.alt = `Foto ${PHOTO_LABEL[photo.facing].toLowerCase()}. Toque para fechar`;
-    viewer.append(img);
-    viewer.addEventListener('click', () => viewer.close());
-    viewer.addEventListener('close', () => { viewer.remove(); URL.revokeObjectURL(url); });
-    document.body.append(viewer);
-    viewer.showModal();
+    openPhotoViewer(photo).catch(() => {});
   }
   return true;
 }
@@ -6041,15 +6324,48 @@ function resetDetailMapView() {
   el.historyBody.querySelectorAll('.stop-report-item.is-active, .stage-report-item.is-active').forEach((n) => n.classList.remove('is-active'));
 }
 
-function initDetailMap(data) {
-  if (state.detailMap) {
-    try { state.detailMap.remove(); } catch { /* ignore */ }
-    state.detailMap = null;
-    state.detailStopMarkers = null;
-    state.detailMapBounds = null;
-  }
+function clearDetailMap() {
+  try { state.detailMap?.remove(); } catch { /* ignore */ }
+  state.detailMap = null;
   state.detailStopMarkers = null;
   state.detailMapBounds = null;
+}
+
+function createMap(container) {
+  const map = L.map(container, { zoomControl: true, attributionControl: true });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap',
+  }).addTo(map);
+  return map;
+}
+
+// Rota planejada, caminho percorrido, início e fim.
+function drawTrack(map, data, bounds) {
+  const routePts = data.trip.route?.points;
+  if (Array.isArray(routePts) && routePts.length >= 2) {
+    const line = L.polyline(routePts.map((p) => [p[0], p[1]]), {
+      color: '#00f5ff', weight: 4, opacity: 0.75, dashArray: '8 8',
+    }).addTo(map);
+    bounds.extend(line.getBounds());
+  }
+  const track = data.points.map((p) => [p.lat, p.lon]);
+  const simplified = downsampleRoute(track, 3000);
+  if (simplified.length >= 2) {
+    const line = L.polyline(simplified, { color: '#ff2bd6', weight: 4, opacity: 0.95 }).addTo(map);
+    bounds.extend(line.getBounds());
+  } else if (simplified.length === 1) {
+    bounds.extend(simplified[0]);
+  }
+  if (track.length) {
+    L.circleMarker(track[0], { radius: 6, color: '#c6ff00', fillColor: '#c6ff00', fillOpacity: 1, weight: 2 }).addTo(map).bindPopup('Início');
+    L.circleMarker(track[track.length - 1], { radius: 6, color: '#00f5ff', fillColor: '#00f5ff', fillOpacity: 1, weight: 2 }).addTo(map).bindPopup('Fim / última posição');
+  }
+}
+
+// galleryItems: na galeria do trajeto, mostra fotos e pontos no lugar das paradas.
+function initDetailMap(data, galleryItems = null) {
+  clearDetailMap();
   const container = document.getElementById('detailMap');
   if (!container) return;
   const resetBtn = container.parentElement?.querySelector('.detail-map-reset');
@@ -6059,31 +6375,9 @@ function initDetailMap(data) {
     return;
   }
   try {
-    const map = L.map(container, { zoomControl: true, attributionControl: true });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
-    }).addTo(map);
+    const map = createMap(container);
     const bounds = L.latLngBounds([]);
-    const routePts = data.trip.route?.points;
-    if (Array.isArray(routePts) && routePts.length >= 2) {
-      const line = L.polyline(routePts.map((p) => [p[0], p[1]]), {
-        color: '#00f5ff', weight: 4, opacity: 0.75, dashArray: '8 8',
-      }).addTo(map);
-      bounds.extend(line.getBounds());
-    }
-    const track = data.points.map((p) => [p.lat, p.lon]);
-    const simplified = downsampleRoute(track, 3000);
-    if (simplified.length >= 2) {
-      const line = L.polyline(simplified, { color: '#ff2bd6', weight: 4, opacity: 0.95 }).addTo(map);
-      bounds.extend(line.getBounds());
-    } else if (simplified.length === 1) {
-      bounds.extend(simplified[0]);
-    }
-    if (track.length) {
-      L.circleMarker(track[0], { radius: 6, color: '#c6ff00', fillColor: '#c6ff00', fillOpacity: 1, weight: 2 }).addTo(map).bindPopup('Início');
-      L.circleMarker(track[track.length - 1], { radius: 6, color: '#00f5ff', fillColor: '#00f5ff', fillOpacity: 1, weight: 2 }).addTo(map).bindPopup('Fim / última posição');
-    }
+    drawTrack(map, data, bounds);
     for (const ev of data.events || []) {
       if (ev.type === 'city_enter' && Number.isFinite(ev.data?.lat) && Number.isFinite(ev.data?.lon)) {
         L.circleMarker([ev.data.lat, ev.data.lon], {
@@ -6093,7 +6387,8 @@ function initDetailMap(data) {
     }
 
     const markers = new Map();
-    const stops = sortedStops(data.trip);
+    const stops = galleryItems ? [] : sortedStops(data.trip);
+    if (galleryItems) addGalleryMarkers(map, galleryItems, bounds);
     stops.forEach((st, idx) => {
       const coord = stopCoord(st);
       if (!coord) return;
@@ -6228,12 +6523,7 @@ function showHistoryPanel() {
 function hideHistoryPanel() {
   el.historyPanel.classList.add('hidden');
   document.body.classList.remove('history-open');
-  if (state.detailMap) {
-    try { state.detailMap.remove(); } catch { /* ignore */ }
-    state.detailMap = null;
-    state.detailStopMarkers = null;
-    state.detailMapBounds = null;
-  }
+  clearDetailMap();
   state.historyView = 'list';
   state.detailData = null;
 }
@@ -6494,6 +6784,14 @@ function bindEvents() {
   el.voiceMenuPointBtn?.addEventListener('click', () => enterVoicePointMode());
   el.voiceMenuPhotoBtn.addEventListener('click', () => takePhotos());
   el.photoBtn.addEventListener('click', () => takePhotos());
+  $id('voiceTrainBtn').addEventListener('click', openVoiceTraining);
+  $id('voiceTrainEnableBtn').addEventListener('click', enableVoiceFromTraining);
+  $id('voiceTrainResetBtn').addEventListener('click', () => {
+    voiceTraining.heard.clear();
+    try { localStorage.removeItem(VOICE_TRAIN_KEY); } catch { /* modo privado */ }
+    $id('voiceTrainHeard').textContent = '';
+    renderVoiceTrainingMarks();
+  });
   el.destVoiceRetryBtn?.addEventListener('click', () => {
     stopDestVoice(true);
     openListeningModal();
@@ -6587,14 +6885,23 @@ function bindEvents() {
       await openHistoryDetail(state.historyTripId);
     } else if (state.historyView === 'photos') {
       await renderPhotosView();
+    } else if (state.historyView === 'tripGallery') {
+      await renderTripGallery(state.historyTripId);
     } else {
       await refreshHistoryList();
     }
     requestSync(true);
   });
   el.historyBody.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-photos-open]')) {
-      await renderPhotosView();
+    const galleryBtn = e.target.closest('[data-gallery]');
+    if (galleryBtn) {
+      if (galleryBtn.dataset.gallery === 'photos') await renderPhotosView();
+      else await renderTripGallery(galleryBtn.dataset.galleryTrip);
+      return;
+    }
+    const focusBtn = e.target.closest('[data-gallery-focus]');
+    if (focusBtn) {
+      focusGalleryItem(Number(focusBtn.dataset.galleryFocus));
       return;
     }
     if (await handlePhotoClick(e.target)) return;
@@ -6637,6 +6944,9 @@ function bindEvents() {
     }
     const card = e.target.closest('[data-trip-id]');
     if (card) openHistoryDetail(card.dataset.tripId);
+  });
+  el.historyBody.addEventListener('change', (e) => {
+    if (e.target.matches('[data-gallery-select]')) renderTripGallery(e.target.value).catch(() => {});
   });
   el.syncPill.addEventListener('click', openSyncSheet);
 

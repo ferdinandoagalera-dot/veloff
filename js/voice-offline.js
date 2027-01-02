@@ -1,5 +1,6 @@
 import { uuid } from './util.js';
 import { VoiceGate } from './voice-gate.js';
+import { VOICE_WORDS } from './voice-words.js';
 
 // Reconhecimento de voz dentro do aparelho (Vosk em WebAssembly, num worker). Nenhum áudio sai do celular.
 // O modelo (31 MB) é baixado uma vez; o próprio worker o guarda no IndexedDB.
@@ -7,16 +8,7 @@ const WORKER_URL = new URL('../vendor/vosk/vosk-worker.js', import.meta.url).hre
 const MODEL_URL = new URL('../vendor/vosk/vosk-model-small-pt-0.3.bin', import.meta.url).href;
 const WORKLET_URL = new URL('./voice-worklet.js', import.meta.url).href;
 
-// Palavras aceitas. "[unk]" recolhe todo o resto para a conversa no carro não virar comando.
-export const VOICE_WORDS = [
-  'menu', 'foto', 'fotos',
-  'vídeo', 'câmera', 'transmissão', 'transmitir',
-  'pausar', 'pausa', 'retomar', 'continuar', 'resumir',
-  'parar', 'encerrar', 'finalizar', 'terminar', 'fim',
-  'ponto', 'marcar', 'anotar', 'observação',
-  'fechar', 'cancelar', 'sair', 'dispensar', 'voltar',
-  'confirmar', 'confirmo', 'sim', 'pode', 'não', 'nada', 'espera', 'aguarde',
-];
+// Só as palavras da lista. "[unk]" recolhe todo o resto para a conversa no carro não virar comando.
 const GRAMMAR = JSON.stringify([...VOICE_WORDS, '[unk]']);
 
 // Com ruído de estrada o fim da fala demora a ser detectado: comando parado por este tempo já vale.

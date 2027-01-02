@@ -52,5 +52,6 @@ Atualizado em 30/12/2026, após deploy da versão 65 (commit `3dcd63c`, branch `
 ## Comandos úteis
 - Gerar cenários novos: `powershell -File .\gen-scenarios.ps1`
 - Publicar: `git add -A -- . ":(exclude)media-origem"; git commit; git push; powershell -File .\deploy.ps1`
+- Publicar pelo Linux: `git push; npm run deploy:linux` (chave em `~/.ssh/veloff_deploy`; `./deploy.sh --dry-run` só monta o pacote)
 - Checar versão: `curl https://tanobau.com.br/veloff/build.json`
 - Checar script de anúncio: `rg -c adsbygoogle.js site/index.html live.html index.html`

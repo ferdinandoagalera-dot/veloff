@@ -584,6 +584,7 @@
       <button class="menu-item" type="button" data-menu-target="aboutBtn" data-menu-scope="idle"><span aria-hidden="true">ℹ</span><b>Sobre</b></button>
       <button class="menu-item" type="button" data-menu-target="gpsStatusBtn" data-menu-scope="idle"><span aria-hidden="true">●</span><b>GPS</b></button>
       <button class="menu-item" type="button" data-menu-target="photoBtn" data-menu-scope="any"><span aria-hidden="true">📸</span><b>Foto</b></button>
+      <button class="menu-item" type="button" data-menu-target="voiceTrainBtn" data-menu-scope="any"><span aria-hidden="true">🎙</span><b>VOZ</b></button>
       <button class="menu-item" type="button" data-menu-target="camBtn" data-menu-scope="trip"><span aria-hidden="true">📷</span><b>Câmera</b></button>
       <button class="menu-item" type="button" data-menu-target="appearanceBtn" data-menu-scope="idle"><span aria-hidden="true">Aa</span><b>Fontes e velocímetros</b></button>
       <button class="menu-item" type="button" data-menu-target="fullscreenBtn" data-menu-scope="any"><span aria-hidden="true" class="icon-expand"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></span><b>Tela</b></button>
@@ -673,6 +674,7 @@
   <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
   <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
   <button id="photoBtn" class="func-btn" type="button" title="Foto das duas câmeras" aria-label="Tirar foto das duas câmeras"><span class="func-ico" aria-hidden="true">📸</span><span class="func-label">Foto</span></button>
+  <button id="voiceTrainBtn" class="func-btn" type="button" title="Comandos de voz" aria-label="Ver e treinar os comandos de voz"><span class="func-ico" aria-hidden="true">🎙</span><span class="func-label">Voz</span></button>
   <button id="aboutBtn" class="func-btn" type="button" title="Sobre o VELOFF" aria-label="Sobre o VELOFF"><span class="func-ico" aria-hidden="true">ℹ</span><span class="func-label">Sobre</span></button>
   
 </nav>
@@ -758,6 +760,24 @@
       <span class="about-version-link">Ver histórico de alterações →</span>
     </button>
     <a class="btn btn-ghost btn-wide" href="./site/">Abrir o site do VELOFF</a>
+  </div>
+</section>
+
+<section id="voiceSheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="voiceSheetTitle">
+  <div class="sheet-grab" aria-hidden="true"></div>
+  <div class="sheet-head">
+    <div><div class="sheet-kicker">VOZ</div><h2 id="voiceSheetTitle">Comandos de voz</h2></div>
+    <button class="icon-btn sheet-close" type="button" data-close-sheet aria-label="Fechar">✕</button>
+  </div>
+  <div class="voice-train-top">
+    <div id="voiceTrainStatus" class="voice-train-status" role="status" aria-live="polite"></div>
+    <div id="voiceTrainHeard" class="voice-train-heard" aria-live="polite"></div>
+    <div class="voice-train-progress"><span id="voiceTrainCount"></span><button id="voiceTrainResetBtn" class="mini-btn" type="button">Recomeçar</button></div>
+    <button id="voiceTrainEnableBtn" class="btn btn-primary hidden" type="button">Ligar comandos de voz</button>
+  </div>
+  <div class="sheet-body">
+    <div class="field-hint">Fale as palavras em qualquer ordem. A que o app reconhecer fica verde. Aqui é só treino: nenhum comando é executado.</div>
+    <div id="voiceTrainList" class="voice-train-list"></div>
   </div>
 </section>
 
