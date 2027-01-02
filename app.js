@@ -19,7 +19,7 @@ import { startTour, endTour, tourSeen, showWelcome, welcomeSeen } from './js/tou
 import {
   MOVE_KMH, STOP_KMH, STOP_TOLERANCE_MS, initStages, ensureStages, applyStageFix, checkStageTimer,
   decideStage, pauseStages, resumeStages, finishStages, markBackground, updateBackgroundSnapshot,
-  reconcileBackground, stopCountdownInfo, stageSummary, openStopOf,
+  reconcileBackground, stopCountdownInfo, stageSummary, openStopOf, stageStopGroups, sortedStops, sortedStages,
 } from './js/stages.js';
 
 const $id = (id) => document.getElementById(id);
@@ -426,6 +426,8 @@ const state = {
   historyTrips: [],
   detailData: null,
   detailMap: null,
+  detailStopMarkers: null,
+  detailMapBounds: null,
   detailLoading: false,
   summaryData: null,
   reminderSavePending: false,
@@ -3884,6 +3886,7 @@ function renderSummary() {
   el.summaryStats.innerHTML = `
     <div class="summary-stat"><small>DISTÂNCIA</small><b>${fmtDistance(trip.distanceM || 0)}</b></div>
     <div class="summary-stat"><small>DURAÇÃO</small><b>${fmtDuration(trip.elapsedMs || 0)}</b></div>
+    <div class="summary-stat"><small>TRECHOS</small><b>${stops.stageCount} trecho(s)</b></div>
     <div class="summary-stat"><small>TEMPO PARADO</small><b>${fmtDuration(stops.stoppedMs)} · ${stops.count} parada(s)</b></div>
     <div class="summary-stat"><small>VELOCIDADE MÉDIA</small><b>${fmt1(avg)} km/h</b></div>
     <div class="summary-stat"><small>VELOCIDADE MÁXIMA</small><b>${fmt1(trip.maxSpeedKmh || 0)} km/h</b></div>
@@ -4214,6 +4217,7 @@ function reconcileTripAfterBackground(fix, now = Date.now()) {
 function stopsSummary(trip) {
   const s = stageSummary(trip, Date.now());
   return {
+    stageCount: s.stageCount,
     count: s.stopCount,
     stoppedMs: s.stoppedMs,
     movingMs: s.movingMs,
@@ -4222,30 +4226,107 @@ function stopsSummary(trip) {
   };
 }
 
-function stopsSectionHtml(trip) {
-  const stops = trip.stops || [];
-  const s = stopsSummary(trip);
-  if (!stops.length) {
-    return `<div class="detail-section"><div class="detail-section-title">PARADAS</div><div class="field-hint">Nenhuma parada registrada.</div>
-      <div class="detail-progress-row"><span>Em movimento</span><b>${escapeHtml(fmtDuration(s.movingMs))}</b></div></div>`;
+function stopReportKey(stop, index) {
+  return stop?.id ? String(stop.id) : `stop-${index + 1}`;
+}
+
+function stopCoord(stop) {
+  return Number.isFinite(stop?.lat) && Number.isFinite(stop?.lon) ? [stop.lat, stop.lon] : null;
+}
+
+function stopKindLabel(stop) {
+  return stop?.kind === 'long' ? 'longa' : 'curta';
+}
+
+function stopResolutionLabel(stop) {
+  if (!stop) return '';
+  if (!stop.endedAt && !stop.resolution) return 'em andamento';
+  switch (stop.resolution) {
+    case 'moved': return 'retomada no mesmo trecho';
+    case 'new_stage': return 'nova etapa';
+    case 'paused': return 'pausada';
+    case 'finished': return 'encerrou o trajeto';
+    default: return '';
   }
-  const rows = stops.map((st, i) => {
-    const where = st.lat != null
-      ? ` · <a href="https://www.google.com/maps?q=${st.lat},${st.lon}" target="_blank" rel="noopener">${st.lat.toFixed(5)}, ${st.lon.toFixed(5)}</a>`
-      : '';
-    const open = st.endedAt ? '' : ' (em andamento)';
-    const kind = st.kind === 'long' ? 'longa' : 'curta';
-    return `<div class="timeline-item"><time>${escapeHtml(fmtShortClock(st.startedAt))}</time><span>Parada ${i + 1} (${kind}) · ${escapeHtml(fmtDuration(st.durationMs || (Date.now() - st.startedAt)))}${open}${where}</span></div>`;
+}
+
+function stopDurationMs(stop, now = Date.now()) {
+  if (!stop) return 0;
+  if (stop.endedAt) return Math.max(0, Number.isFinite(stop.durationMs) ? stop.durationMs : stop.endedAt - stop.startedAt);
+  return Math.max(0, now - (stop.startedAt || now));
+}
+
+function stagesSectionHtml(trip) {
+  const s = stopsSummary(trip);
+  const { stages, stops, groups, loose } = stageStopGroups(trip);
+  const now = Date.now();
+  const stopNumber = new Map();
+  stops.forEach((st, i) => stopNumber.set(st, i + 1));
+
+  const renderStop = (st) => {
+    const n = stopNumber.get(st) || 1;
+    const key = stopReportKey(st, n - 1);
+    const coord = stopCoord(st);
+    const dur = stopDurationMs(st, now);
+    const open = !st.endedAt;
+    const res = stopResolutionLabel(st);
+    return `<button class="stop-report-item" type="button" data-stop-id="${escapeHtml(key)}" aria-label="Parada ${n}, ${escapeHtml(stopKindLabel(st))}, ${escapeHtml(fmtDuration(dur))}${open ? ', em andamento' : ''}${coord ? ', toque para mostrar no mapa' : ', sem coordenadas'}">
+        <span class="stop-report-pin ${st.kind === 'long' ? 'long' : 'micro'}" aria-hidden="true">${n}</span>
+        <span class="stop-report-main">
+          <span class="stop-report-title">Parada ${n} · ${escapeHtml(stopKindLabel(st))}${open ? ' · em andamento' : ''}</span>
+          <span class="stop-report-sub">${escapeHtml(fmtShortClock(st.startedAt))} · ${escapeHtml(fmtDuration(dur))}${res ? ` · ${escapeHtml(res)}` : ''}${coord ? '' : ' · sem coordenadas'}</span>
+        </span>
+        <span class="stop-report-link" aria-hidden="true">${coord ? 'MAPA' : '—'}</span>
+      </button>`;
+  };
+
+  const stageCards = stages.map((stage, idx) => {
+    const stageKey = String(stage.id || idx + 1);
+    const list = groups.get(stage.id) || [];
+    const ended = Boolean(stage.endedAt);
+    const dur = ended
+      ? Math.max(0, Number.isFinite(stage.durationMs) ? stage.durationMs : stage.endedAt - stage.startedAt)
+      : Math.max(0, now - (stage.startedAt || now));
+    const dist = Number.isFinite(stage.distanceM) ? stage.distanceM : 0;
+    const range = `${fmtShortClock(stage.startedAt)} → ${ended ? fmtShortClock(stage.endedAt) : 'agora'}`;
+    const maxSpeed = Number.isFinite(stage.maxSpeedKmh) ? ` · máx ${fmt1(stage.maxSpeedKmh)} km/h` : '';
+    const stopList = list.length
+      ? list.map(renderStop).join('')
+      : '<div class="field-hint stage-report-empty">Nenhuma parada neste trecho.</div>';
+    return `<div class="stage-report-item" data-stage-item="${escapeHtml(stageKey)}">
+        <button class="stage-report-head" type="button" data-stage-focus="${escapeHtml(stageKey)}" aria-label="Trecho ${stage.index || idx + 1}, ${escapeHtml(range)}, ${escapeHtml(fmtDistance(dist))}, ${escapeHtml(fmtDuration(dur))}, ${list.length} parada(s), toque para mostrar no mapa">
+          <span class="stage-report-index">TRECHO ${stage.index || idx + 1}</span>
+          <span class="stage-report-time">${escapeHtml(range)}</span>
+          <span class="stage-report-metrics">${escapeHtml(fmtDistance(dist))} · ${escapeHtml(fmtDuration(dur))}${escapeHtml(maxSpeed)} · ${list.length} parada(s)</span>
+        </button>
+        <div class="stage-report-stops">${stopList}</div>
+      </div>`;
   }).join('');
+
+  const looseHtml = loose.length
+    ? `<div class="stage-report-item stage-report-loose">
+        <div class="stage-report-index">PARADAS SEM TRECHO</div>
+        <div class="stage-report-stops">${loose.map(renderStop).join('')}</div>
+      </div>`
+    : '';
+
+  const emptyHtml = !stages.length && !stops.length
+    ? '<div class="field-hint">Nenhum trecho ou parada registrada.</div>'
+    : (!stages.length ? '<div class="field-hint">Paradas registradas sem trechos identificados.</div>' : '');
+
   const extras = [];
   if (s.pausedMs > 0) extras.push(`<div class="detail-progress-row"><span>Pausado</span><b>${escapeHtml(fmtDuration(s.pausedMs))}</b></div>`);
   if (s.gapMs > 0) extras.push(`<div class="detail-progress-row"><span>Sem dados (segundo plano)</span><b>${escapeHtml(fmtDuration(s.gapMs))}</b></div>`);
+
   return `<div class="detail-section">
-      <div class="detail-section-title">PARADAS E TEMPO</div>
+      <div class="detail-section-title">TRECHOS E PARADAS</div>
+      <div class="detail-progress-row"><span>Trechos</span><b>${stages.length} trecho(s)</b></div>
       <div class="detail-progress-row"><span>Em movimento</span><b>${escapeHtml(fmtDuration(s.movingMs))}</b></div>
       <div class="detail-progress-row"><span>Parado</span><b>${escapeHtml(fmtDuration(s.stoppedMs))} · ${s.count} parada(s)</b></div>
       ${extras.join('')}
-      <div class="timeline">${rows}</div>
+      ${emptyHtml}
+      ${(stageCards || looseHtml) ? `<div class="stage-report-list">${stageCards}${looseHtml}</div>` : ''}
+      ${(stages.length || stops.length) ? '<div class="field-hint">Toque em um trecho ou parada para destacar no mapa e abrir os detalhes.</div>' : ''}
     </div>`;
 }
 
@@ -4801,6 +4882,8 @@ function renderHistoryList() {
   if (state.detailMap) {
     try { state.detailMap.remove(); } catch { /* ignore */ }
     state.detailMap = null;
+    state.detailStopMarkers = null;
+    state.detailMapBounds = null;
   }
   state.historyView = 'list';
   state.detailData = null;
@@ -4900,6 +4983,22 @@ function eventDescription(ev) {
     case 'reminder_due': return `Lembrete: ${d.label || 'aviso'}`;
     case 'speed_alert': return `Excesso de velocidade: ${d.speedKmh ?? '—'} km/h (limite ${d.limit ?? '—'})`;
     case 'mark': return `Ponto manual${d.note ? `: ${d.note}` : ''}`;
+    case 'stage_started': return `Trecho ${d.index ?? ''} iniciado`;
+    case 'stage_ended': return `Trecho ${d.index ?? ''} encerrado${Number.isFinite(d.durationMs) ? ` · ${fmtDuration(d.durationMs)}` : ''}`;
+    case 'stop_started': return `Parada ${d.index ?? ''} iniciada`;
+    case 'stop_ended': {
+      const kind = d.kind === 'long' ? 'longa' : 'curta';
+      const res = d.resolution === 'new_stage' ? 'nova etapa'
+        : d.resolution === 'paused' ? 'pausada'
+          : d.resolution === 'finished' ? 'encerrou o trajeto'
+            : d.resolution === 'moved' ? 'retomada no mesmo trecho' : '';
+      return `Parada ${d.index ?? ''} ${kind} encerrada${Number.isFinite(d.durationMs) ? ` · ${fmtDuration(d.durationMs)}` : ''}${res ? ` · ${res}` : ''}`;
+    }
+    case 'stop_tolerance_expired': return `Tolerância de 30 s esgotada na parada ${d.index ?? ''}`;
+    case 'decision_prompted': return `Decisão solicitada na parada ${d.index ?? ''}`;
+    case 'gap_detected': return `Sem dados${Number.isFinite(d.durationMs) ? ` por ${fmtDuration(d.durationMs)}` : ''}`;
+    case 'background_moving': return 'Movimento detectado em segundo plano';
+    case 'stage_new': return `Nova etapa${d.index ? ` ${d.index}` : ''}${d.auto ? ' (automática)' : ''}`;
     default: return ev.type;
   }
 }
@@ -4978,13 +5077,18 @@ function renderHistoryDetail(data) {
         ${data.isActive ? '' : '<button class="mini-btn danger" type="button" data-action="delete-trip">Excluir</button>'}
       </div>
     </div>
-    <div id="detailMap" class="detail-map"></div>
+    <div class="detail-map-wrap">
+      <div id="detailMap" class="detail-map"></div>
+      <button class="mini-btn detail-map-reset hidden" type="button" data-action="map-reset">Trajeto todo</button>
+    </div>
     ${progressSection}
     <div class="detail-section">
       <div class="detail-section-title">RESUMO</div>
       <div class="detail-stats">
         <div class="detail-stat"><small>Distância</small><b>${escapeHtml(fmtDistance(trip.distanceM || 0))}</b></div>
         <div class="detail-stat"><small>Duração</small><b>${escapeHtml(fmtDuration(elapsed))}</b></div>
+        <div class="detail-stat"><small>Trechos</small><b>${escapeHtml(String((trip.stages || []).length))}</b></div>
+        <div class="detail-stat"><small>Paradas</small><b>${escapeHtml(String((trip.stops || []).length))}</b></div>
         <div class="detail-stat"><small>Média</small><b>${escapeHtml(fmt1(avg))} km/h</b></div>
         <div class="detail-stat"><small>Máxima</small><b>${escapeHtml(fmt1(trip.maxSpeedKmh || 0))} km/h</b></div>
         <div class="detail-stat"><small>Em movimento</small><b>${escapeHtml(fmtDuration(trip.movingMs || 0))}</b></div>
@@ -4998,7 +5102,7 @@ function renderHistoryDetail(data) {
       ${shareBlock}
     </div>
     ${remLines.length ? `<div class="detail-section"><div class="detail-section-title">CHECKLIST E LEMBRETES</div>${remLines.map((l) => `<div class="field-hint">${escapeHtml(l)}</div>`).join('')}</div>` : ''}
-    ${stopsSectionHtml(trip)}
+    ${stagesSectionHtml(trip)}
     <div class="detail-section">
       <div class="detail-section-title">LINHA DO TEMPO</div>
       <div class="timeline">${timeline}</div>
@@ -5006,13 +5110,115 @@ function renderHistoryDetail(data) {
   </div>`;
 }
 
+function highlightStopReportItem(key, { scroll = false } = {}) {
+  const wanted = String(key);
+  let target = null;
+  el.historyBody.querySelectorAll('.stop-report-item').forEach((node) => {
+    const hit = node.dataset.stopId === wanted;
+    node.classList.toggle('is-active', hit);
+    if (hit) target = node;
+  });
+  if (scroll && target) {
+    try { target.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch { /* ignore */ }
+  }
+}
+
+function highlightStageReportItem(key) {
+  const wanted = String(key);
+  el.historyBody.querySelectorAll('.stage-report-item').forEach((node) => {
+    node.classList.toggle('is-active', node.dataset.stageItem === wanted);
+  });
+}
+
+function focusStopOnMap(key) {
+  const wanted = String(key);
+  highlightStopReportItem(wanted);
+  const trip = state.detailData?.trip;
+  const stops = trip ? sortedStops(trip) : [];
+  const idx = stops.findIndex((st, i) => stopReportKey(st, i) === wanted);
+  const stop = idx >= 0 ? stops[idx] : null;
+  const coord = stopCoord(stop);
+  const map = state.detailMap;
+  if (!map) {
+    showToast('Mapa indisponível neste aparelho');
+    return;
+  }
+  if (!coord) {
+    showToast('Esta parada não tem coordenadas no mapa');
+    return;
+  }
+  const marker = state.detailStopMarkers?.get(wanted);
+  const latlng = marker ? marker.getLatLng() : L.latLng(coord[0], coord[1]);
+  const zoom = Math.max(map.getZoom() || 0, 16);
+  if (typeof map.flyTo === 'function') map.flyTo(latlng, zoom, { animate: true, duration: 0.45 });
+  else map.setView(latlng, zoom);
+  if (marker) marker.openPopup();
+}
+
+function focusStageOnMap(stageKey) {
+  const wanted = String(stageKey);
+  highlightStageReportItem(wanted);
+  const map = state.detailMap;
+  const data = state.detailData;
+  const trip = data?.trip;
+  if (!map || !trip || !window.L) {
+    showToast('Mapa indisponível neste aparelho');
+    return;
+  }
+  const stages = sortedStages(trip);
+  const stage = stages.find((s, i) => String(s.id || i + 1) === wanted);
+  if (!stage) return;
+  const bounds = L.latLngBounds([]);
+  const from = Number.isFinite(stage.startedAt) ? stage.startedAt : 0;
+  const to = Number.isFinite(stage.endedAt) ? stage.endedAt : Infinity;
+  for (const p of data.points || []) {
+    if (Number.isFinite(p.lat) && Number.isFinite(p.lon) && Number.isFinite(p.t) && p.t >= from && p.t <= to) {
+      bounds.extend([p.lat, p.lon]);
+    }
+  }
+  for (const st of sortedStops(trip)) {
+    if (st.stageBefore === stage.id || st.stageAfter === stage.id) {
+      const c = stopCoord(st);
+      if (c) bounds.extend(c);
+    }
+  }
+  if (!bounds.isValid()) {
+    if (Number.isFinite(stage.startLat) && Number.isFinite(stage.startLon)) bounds.extend([stage.startLat, stage.startLon]);
+    if (Number.isFinite(stage.endLat) && Number.isFinite(stage.endLon)) bounds.extend([stage.endLat, stage.endLon]);
+  }
+  if (!bounds.isValid()) {
+    showToast('Este trecho não tem pontos no mapa');
+    return;
+  }
+  if (typeof map.flyToBounds === 'function') map.flyToBounds(bounds, { padding: [32, 32], maxZoom: 16, duration: 0.5 });
+  else map.fitBounds(bounds, { padding: [32, 32], maxZoom: 16 });
+}
+
+function resetDetailMapView() {
+  const map = state.detailMap;
+  if (!map || !state.detailMapBounds) {
+    showToast('Mapa indisponível neste aparelho');
+    return;
+  }
+  try { map.closePopup(); } catch { /* ignore */ }
+  if (typeof map.flyToBounds === 'function') map.flyToBounds(state.detailMapBounds, { padding: [28, 28], maxZoom: 16, duration: 0.45 });
+  else map.fitBounds(state.detailMapBounds, { padding: [28, 28], maxZoom: 16 });
+  el.historyBody.querySelectorAll('.stop-report-item.is-active, .stage-report-item.is-active').forEach((n) => n.classList.remove('is-active'));
+}
+
 function initDetailMap(data) {
   if (state.detailMap) {
     try { state.detailMap.remove(); } catch { /* ignore */ }
     state.detailMap = null;
+    state.detailStopMarkers = null;
+    state.detailMapBounds = null;
   }
+  state.detailStopMarkers = null;
+  state.detailMapBounds = null;
   const container = document.getElementById('detailMap');
   if (!container) return;
+  const resetBtn = container.parentElement?.querySelector('.detail-map-reset');
+  if (resetBtn) resetBtn.classList.add('hidden');
   if (!window.L) {
     container.innerHTML = '<div class="map-fallback">Mapa indisponível neste aparelho. O trajeto e as exportações continuam disponíveis.</div>';
     return;
@@ -5050,8 +5256,45 @@ function initDetailMap(data) {
         }).addTo(map).bindPopup(escapeHtml(`${ev.data.city || ''}${ev.data.state ? `, ${ev.data.state}` : ''}`));
       }
     }
-    if (bounds.isValid()) map.fitBounds(bounds.pad(0.18), { maxZoom: 16 });
-    else map.setView([-15.78, -47.93], 4);
+
+    const markers = new Map();
+    const stops = sortedStops(data.trip);
+    stops.forEach((st, idx) => {
+      const coord = stopCoord(st);
+      if (!coord) return;
+      const n = idx + 1;
+      const key = stopReportKey(st, idx);
+      const long = st.kind === 'long';
+      const dur = stopDurationMs(st);
+      const res = stopResolutionLabel(st);
+      const icon = L.divIcon({
+        className: 'stop-map-marker',
+        html: `<span class="stop-map-pin ${long ? 'long' : 'micro'}">${n}</span>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        popupAnchor: [0, -14],
+      });
+      const marker = L.marker(coord, { icon, title: `Parada ${n}`, keyboard: true }).addTo(map);
+      marker.bindTooltip(`Parada ${n}`, { direction: 'top', offset: [0, -13], opacity: 0.9 });
+      marker.bindPopup(`<div class="stop-popup">
+          <b>Parada ${n} · ${escapeHtml(stopKindLabel(st))}${st.endedAt ? '' : ' · em andamento'}</b>
+          <div>${escapeHtml(fmtShortClock(st.startedAt))} · ${escapeHtml(fmtDuration(dur))}</div>
+          ${res ? `<div>${escapeHtml(res)}</div>` : ''}
+          <div><a href="https://www.google.com/maps?q=${coord[0]},${coord[1]}" target="_blank" rel="noopener">${escapeHtml(coord[0].toFixed(5))}, ${escapeHtml(coord[1].toFixed(5))}</a></div>
+        </div>`);
+      marker.on('click', () => highlightStopReportItem(key, { scroll: true }));
+      markers.set(key, marker);
+      bounds.extend(coord);
+    });
+    state.detailStopMarkers = markers;
+
+    if (bounds.isValid()) {
+      state.detailMapBounds = L.latLngBounds(bounds.getSouthWest(), bounds.getNorthEast());
+      map.fitBounds(bounds.pad(0.18), { maxZoom: 16 });
+      if (resetBtn) resetBtn.classList.remove('hidden');
+    } else {
+      map.setView([-15.78, -47.93], 4);
+    }
     state.detailMap = map;
     setTimeout(() => { try { map.invalidateSize(); } catch { /* ignore */ } }, 80);
   } catch {
@@ -5118,7 +5361,8 @@ async function handleDetailAction(action, btn) {
     btn.disabled = true;
     await revokeShareNow({ ...trip, _remoteOnly: data.remoteOnly });
     btn.disabled = false;
-  } else if (action === 'delete-trip') {
+  } else if (action === 'map-reset') resetDetailMapView();
+  else if (action === 'delete-trip') {
     btn.disabled = true;
     const deleted = await deleteTripRecord(trip, data.remoteOnly);
     if (!deleted) {
@@ -5151,6 +5395,8 @@ function hideHistoryPanel() {
   if (state.detailMap) {
     try { state.detailMap.remove(); } catch { /* ignore */ }
     state.detailMap = null;
+    state.detailStopMarkers = null;
+    state.detailMapBounds = null;
   }
   state.historyView = 'list';
   state.detailData = null;
@@ -5515,6 +5761,18 @@ function bindEvents() {
       updateSyncStatus();
       showToast('Trajeto excluído');
       requestSync(false);
+      return;
+    }
+    const stopBtn = e.target.closest('[data-stop-id]');
+    if (stopBtn) {
+      e.preventDefault();
+      focusStopOnMap(stopBtn.dataset.stopId);
+      return;
+    }
+    const stageBtn = e.target.closest('[data-stage-focus]');
+    if (stageBtn) {
+      e.preventDefault();
+      focusStageOnMap(stageBtn.dataset.stageFocus);
       return;
     }
     const actionBtn = e.target.closest('[data-action]');

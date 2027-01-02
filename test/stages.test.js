@@ -258,3 +258,25 @@ test('cenário 15: atualização de snapshot em segundo plano usa último fix co
   const actions = reconcileBackground(trip, T0 + 90_000, fix(T0 + 90_000, 10, 0.01, 0));
   assert.equal(actions.some((a) => a.type === 'gap_detected'), true);
 });
+
+test('cenário 16: agrupamento do relatório coloca paradas dentro dos trechos sem duplicar', async () => {
+  const { stageStopGroups } = await import('../js/stages.js');
+  const trip = newTrip();
+  runMove(trip, T0, T0 + 30_000);
+  runStop(trip, T0 + 30_000, T0 + 45_000);
+  runMove(trip, T0 + 45_000, T0 + 46_000);
+  runMove(trip, T0 + 46_000, T0 + 70_000);
+  runStop(trip, T0 + 70_000, T0 + 101_000);
+  decideStage(trip, 'new_stage', T0 + 102_000);
+  runMove(trip, T0 + 103_000, T0 + 104_000);
+  const g = stageStopGroups(trip);
+  assert.equal(g.stages.length, 2);
+  assert.equal(g.stops.length, 2);
+  assert.equal(g.groups.get(g.stages[0].id).length, 2);
+  assert.equal(g.groups.get(g.stages[0].id)[0].kind, 'micro');
+  assert.equal(g.groups.get(g.stages[0].id)[1].kind, 'long');
+  assert.equal(g.groups.get(g.stages[1].id).length, 0);
+  assert.equal(g.loose.length, 0);
+  const ids = [...g.groups.values()].flat().map((s) => s.id);
+  assert.equal(new Set(ids).size, g.stops.length);
+});

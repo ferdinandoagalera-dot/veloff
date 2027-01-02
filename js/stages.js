@@ -475,6 +475,31 @@ export function stopCountdownInfo(trip, now) {
   return { stop, remainingMs, deadline: stop.startedAt + STOP_TOLERANCE_MS };
 }
 
+export function sortedStages(trip) {
+  ensureStages(trip);
+  return trip.stages.slice().sort((a, b) => (num(a.startedAt) - num(b.startedAt)) || (num(a.index) - num(b.index)));
+}
+
+export function sortedStops(trip) {
+  ensureStages(trip);
+  return trip.stops.slice().sort((a, b) => (num(a.startedAt) - num(b.startedAt)) || (num(a.index) - num(b.index)));
+}
+
+export function stageStopGroups(trip) {
+  ensureStages(trip);
+  const stages = sortedStages(trip);
+  const stops = sortedStops(trip);
+  const stageIds = new Set(stages.map((s) => s.id));
+  const groups = new Map(stages.map((s) => [s.id, []]));
+  const loose = [];
+  for (const st of stops) {
+    const key = stageIds.has(st.stageBefore) ? st.stageBefore : stageIds.has(st.stageAfter) ? st.stageAfter : null;
+    if (key) groups.get(key).push(st);
+    else loose.push(st);
+  }
+  return { stages, stops, groups, loose };
+}
+
 export function stageSummary(trip, now = Date.now()) {
   ensureStages(trip);
   const stages = trip.stages || [];
