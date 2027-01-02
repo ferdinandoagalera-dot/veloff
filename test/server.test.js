@@ -140,6 +140,32 @@ test('registro, trajeto, ingestão TXT idempotente e consulta', async (t) => {
   assert.equal(detail.body.route.points.length, 2);
 });
 
+test('ponto confirmado ou apagado depois e trajeto reaberto', async (t) => {
+  const { base } = await setup(t);
+  const { token } = await register(base);
+  const tripId = 'trip-test-mark';
+  await api(base, 'POST', '/api/trips', { token, body: { ...sampleTrip(tripId), status: 'finished', endedAt: 9000 } });
+  const ingest = (chunk, records) => api(base, 'POST', `/api/trips/${tripId}/ingest`, {
+    token, raw: records.map((r) => JSON.stringify(r)).join('\n'),
+    headers: { 'Content-Type': 'text/plain', 'X-Chunk-Id': chunk },
+  });
+  const detail = async () => (await api(base, 'GET', `/api/trips/${tripId}`, { token })).body;
+
+  await ingest('chunk-mark-1', [{ type: 'point', seq: 1, t: 1000, lat: -25, lon: -49, mark: false }]);
+  await ingest('chunk-mark-2', [{ type: 'event', seq: 2, t: 2000, eventType: 'mark', data: { pointSeq: 1, note: 'buraco' } }]);
+  let trip = await detail();
+  assert.equal(trip.points[0].mark, true);
+  assert.equal(trip.endedAt, 9000);
+
+  await ingest('chunk-mark-3', [{ type: 'event', seq: 3, t: 3000, eventType: 'mark_removed', data: { pointSeq: 1, markSeq: 2 } }]);
+  await api(base, 'POST', '/api/trips', { token, body: { ...sampleTrip(tripId), status: 'active', endedAt: null } });
+  trip = await detail();
+  assert.equal(trip.points[0].mark, false);
+  assert.deepEqual(trip.events.map((e) => e.type), ['mark_removed']);
+  assert.equal(trip.status, 'active');
+  assert.equal(trip.endedAt, null);
+});
+
 test('isolamento entre dispositivos e validação de ingestão', async (t) => {
   const { base } = await setup(t);
   const a = await register(base);

@@ -100,6 +100,13 @@ export async function addEvents(tripId, events) {
   await done(tx);
 }
 
+export async function deleteEvent(tripId, seq) {
+  const db = await openDb();
+  const tx = db.transaction('events', 'readwrite');
+  tx.objectStore('events').delete([tripId, seq]);
+  await done(tx);
+}
+
 export async function getPoints(tripId) {
   const db = await openDb();
   const tx = db.transaction('points', 'readonly');

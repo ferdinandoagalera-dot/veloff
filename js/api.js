@@ -151,6 +151,12 @@ export async function reverseGeocode(lat, lon) {
   return data.place;
 }
 
+// Rua, bairro e cidade do ponto exato.
+export async function reverseStreet(lat, lon) {
+  const data = await apiAuth(`/api/geo/reverse?street=1&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
+  return data.place;
+}
+
 export async function searchPlaces(query) {
   const data = await apiAuth(`/api/geo/search?q=${encodeURIComponent(query)}`);
   return data.results || [];

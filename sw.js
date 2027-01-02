@@ -1,4 +1,4 @@
-const CACHE = 'veloff-v81';
+const CACHE = 'veloff-v82';
 // Motor de voz offline: cache própria, que sobrevive às atualizações do app. Trocar o nome ao trocar o arquivo.
 const VOICE_CACHE = 'veloff-voz-1';
 const PRECACHE = [

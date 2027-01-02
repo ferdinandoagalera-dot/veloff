@@ -201,7 +201,8 @@ class Session {
     } else if (msg.event === 'result') {
       this.partial = '';
       const text = clean(msg.result?.text);
-      if (text) this.onText(text, true);
+      // pure = só palavras da lista. Com fala estranha no meio, é conversa e não comando.
+      if (text) this.onText(text, true, !/\[unk\]/.test(msg.result.text));
     }
   }
 

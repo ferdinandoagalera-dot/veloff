@@ -104,7 +104,7 @@
       <div class="settings-title">Voz e alertas</div>
       <label class="check-row"><input id="soundCheck" type="checkbox"><span>Sons de alerta (bipes)</span></label>
       <label class="check-row"><input id="voiceCheck" type="checkbox"><span>Voz falada em português</span></label>
-      <label class="check-row"><input id="voiceCommandsCheck" type="checkbox"><span>Comandos de voz: FOTO a qualquer momento e MENU no trajeto</span></label>
+      <label class="check-row"><input id="voiceCommandsCheck" type="checkbox"><span>Comandos de voz: FOTO, ONDE ESTOU e os outros da tela VOZ</span></label>
       <div id="voiceEngineInfo" class="field-hint"></div>
       <div class="voice-load hidden" data-voice-load><span></span><progress max="100" aria-label="Atualização da voz"></progress></div>
       <label class="field compact">
@@ -401,7 +401,7 @@
   </div>
 </div>
 
-<div id="destVoiceModal" class="dest-voice-modal hidden" role="dialog" aria-modal="true" aria-labelledby="destVoiceTitle" aria-describedby="destVoiceStatus">
+<div id="destVoiceModal" class="dest-voice-modal voice-big hidden" role="dialog" aria-modal="true" aria-labelledby="destVoiceTitle" aria-describedby="destVoiceStatus">
   <div class="dest-voice-card">
     <button id="destVoiceCloseBtn" class="icon-btn dest-voice-close" type="button" aria-label="Fechar destino por voz">✕</button>
     <div id="destVoiceKicker" class="dest-voice-kicker">DESTINO POR VOZ</div>
@@ -417,7 +417,7 @@
   </div>
 </div>
 
-<div id="stageDecisionModal" data-keep-focus class="dest-voice-modal stage-decision-modal hidden" role="dialog" aria-modal="true" aria-labelledby="stageDecisionTitle" aria-describedby="stageDecisionStatus">
+<div id="stageDecisionModal" data-keep-focus class="dest-voice-modal stage-decision-modal voice-big hidden" role="dialog" aria-modal="true" aria-labelledby="stageDecisionTitle" aria-describedby="stageDecisionStatus">
   <div class="dest-voice-card">
     <div class="dest-voice-kicker">PARADA LONGA</div>
     <h2 id="stageDecisionTitle" class="dest-voice-title">Parado há 30 s</h2>
@@ -430,7 +430,7 @@
   </div>
 </div>
 
-<section id="voiceMenuModal" data-keep-focus class="dest-voice-modal voice-command-modal hidden" role="dialog" aria-modal="true" aria-labelledby="voiceMenuTitle" aria-describedby="voiceMenuStatus">
+<section id="voiceMenuModal" data-keep-focus class="dest-voice-modal voice-command-modal voice-big hidden" role="dialog" aria-modal="true" aria-labelledby="voiceMenuTitle" aria-describedby="voiceMenuStatus">
   <div class="dest-voice-card">
     <button id="voiceMenuCloseBtn" class="icon-btn dest-voice-close" type="button" aria-label="Fechar menu por voz">✕</button>
     <div class="dest-voice-kicker">MENU POR VOZ</div>
@@ -444,7 +444,43 @@
       <button id="voiceMenuPointBtn" class="btn btn-ghost" type="button">PONTO</button>
       <button id="voiceMenuPhotoBtn" class="btn btn-ghost" type="button">FOTO</button>
     </div>
-    <div class="field-hint">Diga <b>MENU</b> a qualquer momento. Depois fale uma opção. Em <b>Ponto</b>, diga em seguida o que é esse ponto.</div>
+    <div class="field-hint">Estes comandos também funcionam sem dizer <b>MENU</b>: pausar, marcar ponto, transmitir, encerrar.</div>
+  </div>
+</section>
+
+<!-- Ponto marcado por voz: descrição livre e, no fim, SALVAR ou CANCELAR. -->
+<section id="pointModal" data-keep-focus class="dest-voice-modal point-modal voice-big hidden" role="dialog" aria-modal="true" aria-labelledby="pointTitle" aria-describedby="pointStatus">
+  <div class="dest-voice-card">
+    <div class="dest-voice-kicker">MARCAR PONTO</div>
+    <h2 id="pointTitle" class="dest-voice-title">O que é este ponto?</h2>
+    <div id="pointText" class="dest-voice-text voice-fit" aria-live="polite"></div>
+    <div id="pointStatus" class="dest-voice-status" role="status" aria-live="polite"></div>
+    <div class="voice-command-grid">
+      <button id="pointSaveBtn" class="btn btn-primary" type="button">SALVAR</button>
+      <button id="pointCancelBtn" class="btn btn-danger" type="button">CANCELAR</button>
+      <button id="pointPhotoBtn" class="btn btn-ghost" type="button">FOTO</button>
+      <button id="pointRetryBtn" class="btn btn-ghost" type="button">REPETIR</button>
+    </div>
+  </div>
+</section>
+
+<section id="whereModal" data-keep-focus class="dest-voice-modal where-modal voice-big hidden" role="dialog" aria-modal="true" aria-labelledby="whereTitle">
+  <div class="dest-voice-card">
+    <h2 id="whereTitle" class="dest-voice-title">Você está em</h2>
+    <div id="whereText" class="dest-voice-text voice-fit" aria-live="polite"></div>
+    <div id="whereStatus" class="dest-voice-status" role="status"></div>
+    <button id="whereCloseBtn" class="btn btn-ghost" type="button">FECHAR</button>
+  </div>
+</section>
+
+<section id="voiceAskModal" data-keep-focus class="dest-voice-modal voice-ask-modal voice-big hidden" role="dialog" aria-modal="true" aria-labelledby="voiceAskText">
+  <div class="dest-voice-card">
+    <div id="voiceAskText" class="dest-voice-text voice-fit" role="alert"></div>
+    <div class="dest-voice-status">Diga SIM ou NÃO.</div>
+    <div class="voice-command-grid">
+      <button id="voiceAskYesBtn" class="btn btn-primary" type="button">SIM</button>
+      <button id="voiceAskNoBtn" class="btn btn-ghost" type="button">NÃO</button>
+    </div>
   </div>
 </section>
 
@@ -585,7 +621,8 @@
       <button class="menu-item" type="button" data-menu-target="aboutBtn" data-menu-scope="idle"><span aria-hidden="true">ℹ</span><b>Sobre</b></button>
       <button class="menu-item" type="button" data-menu-target="gpsStatusBtn" data-menu-scope="idle"><span aria-hidden="true">●</span><b>GPS</b></button>
       <button class="menu-item" type="button" data-menu-target="photoBtn" data-menu-scope="any"><span aria-hidden="true">📸</span><b>Foto</b></button>
-      <button class="menu-item" type="button" data-menu-target="voiceTrainBtn" data-menu-scope="any"><span aria-hidden="true">🎙</span><b>VOZ</b></button>
+      <button class="menu-item" type="button" data-menu-target="whereBtn" data-menu-scope="any"><span aria-hidden="true">📍</span><b>Onde estou</b></button>
+    <button class="menu-item" type="button" data-menu-target="voiceTrainBtn" data-menu-scope="any"><span aria-hidden="true">🎙</span><b>VOZ</b></button>
       <button class="menu-item" type="button" data-menu-target="camBtn" data-menu-scope="trip"><span aria-hidden="true">📷</span><b>Câmera</b></button>
       <button class="menu-item" type="button" data-menu-target="appearanceBtn" data-menu-scope="idle"><span aria-hidden="true">Aa</span><b>Fontes e velocímetros</b></button>
       <button class="menu-item" type="button" data-menu-target="fullscreenBtn" data-menu-scope="any"><span aria-hidden="true" class="icon-expand"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg></span><b>Tela</b></button>
@@ -607,6 +644,7 @@
     <div id="summarySync" class="field-hint"></div>
   </div>
   <div class="sheet-actions summary-actions">
+    <button id="summaryReopenBtn" class="btn btn-ghost" type="button">RETOMAR TRAJETO</button>
     <button id="summaryOpenDetailBtn" class="btn btn-primary" type="button">VER TRAJETO</button>
     <button id="summaryExportCsvBtn" class="btn btn-ghost" type="button">CSV</button>
     <button id="summaryExportTxtBtn" class="btn btn-ghost" type="button">TXT</button>
@@ -675,6 +713,7 @@
   <button id="historyBtn" class="func-btn" type="button" title="Trajetos registrados"><span class="func-ico" aria-hidden="true">🧭</span><span class="func-label">Trajetos</span></button>
   <button id="settingsBtn" class="func-btn" type="button" title="Configuração" aria-label="Configuração" aria-expanded="false"><span class="func-ico" aria-hidden="true">⚙</span><span class="func-label">Ajustes</span></button>
   <button id="photoBtn" class="func-btn" type="button" title="Foto das duas câmeras" aria-label="Tirar foto das duas câmeras"><span class="func-ico" aria-hidden="true">📸</span><span class="func-label">Foto</span></button>
+  <button id="whereBtn" class="func-btn" type="button" title="Onde estou" aria-label="Mostrar onde estou"><span class="func-ico" aria-hidden="true">📍</span><span class="func-label">Onde estou</span></button>
   <button id="voiceTrainBtn" class="func-btn" type="button" title="Comandos de voz" aria-label="Ver e treinar os comandos de voz"><span class="func-ico" aria-hidden="true">🎙</span><span class="func-label">Voz</span></button>
   <button id="aboutBtn" class="func-btn" type="button" title="Sobre o VELOFF" aria-label="Sobre o VELOFF"><span class="func-ico" aria-hidden="true">ℹ</span><span class="func-label">Sobre</span></button>
   
@@ -778,7 +817,7 @@
     <button id="voiceTrainEnableBtn" class="btn btn-primary hidden" type="button">Ligar comandos de voz</button>
   </div>
   <div class="sheet-body">
-    <div class="field-hint">Fale as palavras em qualquer ordem. A que o app reconhecer fica verde. Aqui é só treino: nenhum comando é executado.</div>
+    <div class="field-hint">Fale as palavras em qualquer ordem. A que o app reconhecer fica verde. Aqui é só treino: o único comando que funciona é FECHAR, que fecha esta tela.</div>
     <div id="voiceTrainList" class="voice-train-list"></div>
   </div>
 </section>

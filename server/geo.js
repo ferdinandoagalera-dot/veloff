@@ -57,8 +57,9 @@ export function createGeo(options = {}) {
   }
 
   return {
-    async reverse(lat, lon) {
-      const url = `${nominatimUrl}/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=10&addressdetails=1&accept-language=pt-BR`;
+    // street: rua e bairro, para ONDE ESTOU; sem isso, só a cidade.
+    async reverse(lat, lon, { street = false } = {}) {
+      const url = `${nominatimUrl}/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=${street ? 18 : 10}&addressdetails=1&accept-language=pt-BR`;
       const data = await fetchJson(url);
       const locality = localityFromAddress(data.address);
       if (!locality.name) {
@@ -66,7 +67,15 @@ export function createGeo(options = {}) {
         err.status = 404;
         throw err;
       }
-      return { ...locality, displayName: data.display_name || locality.name, lat: Number(data.lat), lon: Number(data.lon) };
+      const address = data.address || {};
+      return {
+        ...locality,
+        ...(street ? {
+          road: firstNonEmpty(address.road, address.pedestrian, address.highway, address.residential),
+          suburb: firstNonEmpty(address.suburb, address.neighbourhood, address.quarter, address.city_district),
+        } : {}),
+        displayName: data.display_name || locality.name, lat: Number(data.lat), lon: Number(data.lon),
+      };
     },
 
     async search(query) {

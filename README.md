@@ -30,15 +30,16 @@ Acesso público (GitHub Pages, somente interface/PWA e transmissão): <https://f
 
 O reconhecimento roda no aparelho, sem internet, depois de baixar o pacote de voz (31 MB) uma vez. Enquanto o pacote não está pronto, o trajeto usa a voz do navegador, que precisa de internet. O microfone só fica aberto com o app visível. O download começa nas boas-vindas, com barra de progresso.
 
-- **FOTO**: a qualquer momento, com ou sem trajeto. Fotografa com a câmera traseira e a frontal e guarda com as coordenadas.
-- **SEM DESTINO**: quando o app pede o destino. Começa o trajeto na hora, como o botão.
-- **EXPANDIR** ou **ABRIR TELA**: tela cheia, a qualquer momento.
-- **OPÇÕES** ou **AJUSTES**: abre o menu de opções, a qualquer momento.
-- **MENU**: com trajeto em andamento. Depois: parar, pausar, retomar, vídeo, ponto, foto ou fechar.
+- **FOTO**: traseira e frontal, a qualquer momento, com ou sem trajeto.
+- **ONDE ESTOU**: rua, bairro e cidade, falados e em letras grandes. Sem internet: última cidade e coordenadas.
+- **MARCAR PONTO**: guarda o lugar na hora, pergunta o que é, aceita FOTO e termina com SALVAR ou CANCELAR. Sem resposta em 45 s, não salva.
+- **FECHAR**: fecha qualquer janela. **CANCELAR**: desfaz a última ação, depois de perguntar.
+- **PAUSAR**, **RETOMAR**, **TRANSMITIR**, **ENCERRAR** (pede confirmação). **RETOMAR TRAJETO** reabre um trajeto encerrado há menos de 2 horas.
+- Os outros botões têm um nome que só vale na tela em que aparecem. A fala precisa ser só o comando: no meio de uma conversa ele é ignorado.
 
 O microfone do rodapé fica verde quando o app está ouvindo e vermelho quando a voz está parada; tocar nele abre a tela VOZ.
 
-Em Menu > VOZ ficam todas as palavras (`js/voice-words.js`), o que cada comando faz e um treino que marca as palavras reconhecidas. No treino nenhum comando é executado.
+Em Menu > VOZ ficam todas as palavras (`js/voice-words.js`; a ação de cada uma está em `VOICE_ACTIONS`, no `app.js`), o que cada comando faz e um treino que marca as palavras reconhecidas. No treino só FECHAR é executado.
 
 As fotos ficam só no aparelho. Em Trajetos há duas galerias: a do trajeto (mapa com as fotos e os pontos marcados) e a de fotos (cada foto com o trajeto e o local).
 

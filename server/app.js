@@ -112,7 +112,8 @@ function sanitizeTrip(input, existing) {
   const status = ['active', 'paused', 'finished'].includes(input.status)
     ? input.status
     : existing?.status || 'active';
-  const endedAt = finite(input.endedAt) ? input.endedAt : existing?.endedAt ?? null;
+  // Trajeto reaberto volta a não ter fim.
+  const endedAt = status !== 'finished' ? null : finite(input.endedAt) ? input.endedAt : existing?.endedAt ?? null;
   const destinationName = input.destinationName != null
     ? String(input.destinationName).slice(0, 240)
     : existing?.destinationName ?? null;
@@ -967,13 +968,15 @@ export async function createApp(options = {}) {
       if (!finite(lat) || Math.abs(lat) > 90 || !finite(lon) || Math.abs(lon) > 180) {
         throw httpError(400, 'Coordenadas inválidas');
       }
-      const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+      const street = url.searchParams.get('street') === '1';
+      // Rua: célula de ~11 m; cidade: ~1 km.
+      const key = street ? `rua:${lat.toFixed(4)},${lon.toFixed(4)}` : `${lat.toFixed(2)},${lon.toFixed(2)}`;
       const cached = db.getGeoCache(key);
       if (cached && Date.now() - cached.fetchedAt < 30 * 24 * 3600 * 1000) {
         return sendJson(res, 200, { place: cached, cached: true });
       }
       try {
-        const place = await geo.reverse(lat, lon);
+        const place = await geo.reverse(lat, lon, { street });
         db.putGeoCache(key, place);
         return sendJson(res, 200, { place, cached: false });
       } catch (err) {

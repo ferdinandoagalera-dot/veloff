@@ -298,6 +298,8 @@ export function openDb(dbPath) {
       INSERT OR IGNORE INTO points (trip_id, seq, t, lat, lon, alt, acc, kmh, heading, mark)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
+    setPointMark: db.prepare('UPDATE points SET mark = ? WHERE trip_id = ? AND seq = ?'),
+    deleteMarkEvent: db.prepare("DELETE FROM events WHERE trip_id = ? AND seq = ? AND type = 'mark'"),
     insertEvent: db.prepare(`
       INSERT OR IGNORE INTO events (trip_id, seq, t, type, data_json)
       VALUES (?, ?, ?, ?, ?)
@@ -447,6 +449,13 @@ export function openDb(dbPath) {
               tripId, rec.seq, rec.t, rec.eventType, rec.data == null ? null : JSON.stringify(rec.data)
             );
             accepted += res.changes;
+            // O ponto é gravado ao dizer "marcar ponto" e só vira marcação quando o motorista salva.
+            if (rec.eventType === 'mark' && Number.isInteger(rec.data?.pointSeq)) {
+              stmt.setPointMark.run(1, tripId, rec.data.pointSeq);
+            } else if (rec.eventType === 'mark_removed') {
+              if (Number.isInteger(rec.data?.pointSeq)) stmt.setPointMark.run(0, tripId, rec.data.pointSeq);
+              if (Number.isInteger(rec.data?.markSeq)) stmt.deleteMarkEvent.run(tripId, rec.data.markSeq);
+            }
           }
         }
         stmt.insertBatch.run(tripId, chunkId, Date.now(), records.length);

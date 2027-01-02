@@ -1986,7 +1986,6 @@ body.focus-mode .hud-bars,
 body.focus-mode #tripStrip,
 body.focus-mode #hudHint,
 body.focus-mode #audioBanner,
-body.focus-mode #toast,
 body.focus-mode #dataPanel,
 body.focus-mode .sheet,
 body.focus-mode #overlay,
@@ -2379,3 +2378,58 @@ body.focus-mode { padding-bottom: 0 !important; }
 @media (max-width: 360px) {
   .voice-command-grid { grid-template-columns: 1fr; }
 }
+
+/* Janelas por voz: lidas a distância e sob sol. Tela inteira, fundo sólido e letras no maior tamanho que couber. */
+.voice-big { padding: 0; background: #000; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.voice-big .dest-voice-card {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: #000;
+  gap: clamp(8px, 2vmin, 18px);
+  padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+.voice-big .dest-voice-kicker { font-size: clamp(1rem, 4vmin, 1.5rem); letter-spacing: 0.08em; }
+.voice-big .dest-voice-title { font-size: clamp(1.8rem, 8.5vmin, 3.4rem); line-height: 1.05; font-weight: 900; color: #fff; padding-right: 48px; }
+.voice-big .dest-voice-text { border: 0; background: none; padding: 0; color: #ffe600; }
+.voice-big .dest-voice-status { font-size: clamp(1.3rem, 5.6vmin, 2.1rem); line-height: 1.2; color: #fff; }
+.voice-big .btn { min-height: clamp(62px, 15vmin, 96px); font-size: clamp(1.25rem, 5.4vmin, 2rem); font-weight: 900; letter-spacing: 0; }
+.voice-big .btn-danger { background: #c8102e; border: 2px solid #fff; color: #fff; }
+.voice-big .btn-ghost { background: #14182c; border: 2px solid #fff; color: #fff; }
+.voice-big .dest-voice-result { min-height: 72px; border: 2px solid #fff; background: #14182c; }
+.voice-big .dest-voice-result b { font-size: clamp(1.3rem, 5.6vmin, 2rem); color: #fff; }
+.voice-big .dest-voice-result small { font-size: clamp(0.95rem, 3.8vmin, 1.3rem); color: #dbe2ff; }
+.voice-big .dest-voice-actions, .voice-big .dest-voice-skip, .voice-big .voice-command-grid, .voice-big .stage-decision-actions { flex: 0 0 auto; }
+.voice-big .field-hint { font-size: clamp(0.95rem, 3.8vmin, 1.25rem); color: #dbe2ff; }
+/* O tamanho da letra é calculado em fitVoiceText (app.js). */
+.voice-fit { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; line-height: 1.04; white-space: pre-line; overflow-wrap: break-word; }
+.point-modal { z-index: 96; }
+.where-modal { z-index: 96; }
+.voice-ask-modal { z-index: 97; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .voice-big .voice-command-grid { grid-template-columns: repeat(4, 1fr); }
+  .voice-ask-modal .voice-command-grid { grid-template-columns: 1fr 1fr; }
+  .voice-big .stage-decision-actions { flex-direction: row; }
+  .voice-big .stage-decision-actions .dest-voice-action { width: auto; flex: 1; }
+}
+/* Sob sol forte, preto no branco é o que mais se lê. */
+body.sun-mode .voice-big, body.sun-mode .voice-big .dest-voice-card { background: #fff; }
+body.sun-mode .voice-big :is(.dest-voice-title, .dest-voice-text, .dest-voice-status, .dest-voice-kicker, .field-hint) { color: #000; }
+body.sun-mode .voice-big :is(.btn, .dest-voice-result, .icon-btn) { background: #000; border: 2px solid #000; color: #fff; }
+
+.toast { max-width: 94vw; width: max-content; padding: 14px 20px; border: 2px solid #00f5ff; background: #000; color: #fff; font-size: clamp(1.25rem, 5.2vmin, 1.9rem); font-weight: 800; line-height: 1.2; }
+.toast.toast-alert { max-width: 94vw; font-size: clamp(1.3rem, 5.6vmin, 2.1rem); }
+.audio-banner { border: 2px solid #00f5ff; background: #000; color: #fff; font-size: clamp(1.1rem, 4.8vmin, 1.7rem); line-height: 1.2; }
+body.sun-mode :is(.toast:not(.toast-alert), .audio-banner, .photo-card) { background: #fff; color: #000; border-color: #000; }
+/* Com a janela do ponto atrás, o aviso da foto não pode ser transparente. */
+.photo-card { background: #05060d; }
+body.sun-mode .photo-card { background: #fff; }
+body.sun-mode .photo-status { color: #000; }
+.photo-slot { width: clamp(112px, 38vmin, 230px); height: clamp(84px, 28vmin, 172px); }
+.photo-slot span { font-size: clamp(0.8rem, 3.2vmin, 1.2rem); }
+.photo-status { font-size: clamp(1.3rem, 5.6vmin, 2.1rem); }
+.voice-train-group { margin: 14px 0 0; font-size: 0.95rem; color: var(--cyan); }
+.voice-train-group:first-child { margin-top: 0; }
+body.focus-mode .toast { bottom: calc(24px + env(safe-area-inset-bottom)); pointer-events: none; }

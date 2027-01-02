@@ -18,7 +18,7 @@ export const TOUR_STEPS = [
 
 const WELCOME_KEY = 'veloff.welcome.seen';
 // Aumente quando o texto mudar: quem já usa o app vê as boas-vindas de novo, uma vez.
-const WELCOME_VERSION = '4';
+const WELCOME_VERSION = '5';
 
 // Modal de boas-vindas (primeira abertura): explica o que o sistema faz. Ao fechar, chama onDone.
 export function showWelcome(onDone) {
@@ -38,10 +38,13 @@ export function showWelcome(onDone) {
         </div>
         <ul class="welcome-list">
           <li><b>Diga FOTO.</b> A qualquer momento, com ou sem trajeto, o app tira uma foto da câmera traseira e uma da frontal e guarda com o local. O velocímetro não para.</li>
-          <li><b>Diga MENU.</b> Com um trajeto em andamento, abre o menu por voz. Depois diga: parar, pausar, retomar, vídeo, ponto ou foto.</li>
+          <li><b>Diga ONDE ESTOU.</b> O app fala e mostra em letras grandes a rua, o bairro e a cidade.</li>
+          <li><b>Diga MARCAR PONTO.</b> No trajeto, o app guarda o lugar e pergunta o que é. Descreva, diga FOTO se quiser, e termine com SALVAR ou CANCELAR.</li>
+          <li><b>Controle o trajeto falando.</b> Diga PAUSAR, RETOMAR, TRANSMITIR ou ENCERRAR. Encerrou por engano? Diga RETOMAR TRAJETO.</li>
+          <li><b>Diga FECHAR ou CANCELAR.</b> FECHAR fecha qualquer janela. CANCELAR desfaz a última coisa, depois de perguntar: responda SIM ou NÃO.</li>
           <li><b>Diga EXPANDIR ou OPÇÕES.</b> EXPANDIR coloca o velocímetro em tela cheia; OPÇÕES abre o menu do app.</li>
           <li><b>Diga SEM DESTINO.</b> Quando o app pedir o destino, fale o lugar ou diga SEM DESTINO para começar o trajeto na hora.</li>
-          <li><b>Treine a voz.</b> Em Menu, VOZ, veja todas as palavras e o que cada uma faz. Fale em qualquer ordem: a palavra reconhecida fica verde.</li>
+          <li><b>Treine a voz.</b> Quase todos os botões têm um nome para falar. Diga TREINAR VOZ e veja todas as palavras e o que cada uma faz. Fale em qualquer ordem: a palavra reconhecida fica verde.</li>
           <li><b>Microfone e câmera.</b> Ao tocar em Começar, o celular pede o microfone. Os comandos são ouvidos só com o app aberto na tela. O microfone do rodapé fica verde quando a voz está funcionando.</li>
           <li><b>Velocidade e quilômetros.</b> Andando, com ou sem trajeto, o rodapé mostra os quilômetros percorridos hoje. O número fica verde quando faltam 10% para chegar ao destino. Parado e sem trajeto, fica só o velocímetro. Na tela cheia a contagem continua.</li>
           <li><b>Destino e progresso.</b> Ao iniciar um trajeto, você pode informar o destino e acompanhar quanto falta. A busca do endereço precisa de internet.</li>

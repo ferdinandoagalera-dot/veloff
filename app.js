@@ -7,11 +7,11 @@ import {
 import {
   getMeta, setMeta, putTrip, getTrip, getAllTrips, addPoints, addEvents, getTripData,
   getUnsentChunks, getChunksByTrip, putChunk, updateChunk, deleteTripLocal, writeChunkFile,
-  removeChunkFile, storageEstimate,
+  removeChunkFile, storageEstimate, deleteEvent,
 } from './js/store.js';
 import {
   ensureDevice, apiAuth, pushTripRemote, fetchRemoteTrips, fetchRemoteTrip, deleteTripRemote,
-  createShare, revokeShare, reverseGeocode, searchPlaces, requestRoute, postLiveState, postVideoStatus,
+  createShare, revokeShare, reverseGeocode, reverseStreet, searchPlaces, requestRoute, postLiveState, postVideoStatus,
   queueTripDeletion, getOutboxStatus, syncPending,
 } from './js/api.js';
 import { AudioAlerts } from './js/audio.js';
@@ -2274,7 +2274,7 @@ function startDestVoice() {
     if (!destVoiceModalOpen()) openListeningModal();
     setDestVoiceUI(true);
     setDestVoiceHint('Ouvindo… fale o destino ou diga SEM DESTINO. Toque no microfone para parar.');
-    setDestVoiceStatus('Ouvindo… fale o destino ou diga SEM DESTINO.');
+    setDestVoiceStatus('Fale o destino, SEM DESTINO ou CANCELAR.');
   };
   rec.onresult = (event) => {
     let finalText = '';
@@ -2300,6 +2300,24 @@ function startDestVoice() {
       if (isSkipDestCommand(heard)) {
         el.destInput.value = '';
         el.destVoiceSkipBtn.click();
+        return;
+      }
+      if (/^(cancelar|fechar|sair|voltar)$/.test(normalizeVoiceText(heard))) {
+        el.destInput.value = '';
+        stopDestVoice(true);
+        if (normalizeVoiceText(heard) !== 'cancelar') {
+          cancelVoice();
+          return;
+        }
+        askVoice({
+          question: 'Cancelar o destino?',
+          run: cancelVoice,
+          onNo: () => {
+            openListeningModal();
+            startDestVoice();
+          },
+          cancelIsYes: true,
+        });
         return;
       }
       el.destInput.value = heard;
@@ -2330,7 +2348,7 @@ function startDestVoice() {
     // Terminou sem ouvir nada: a tela de escuta oferece tentar de novo.
     if (!destVoiceModalOpen()) openListeningModal();
     if (destVoiceModalOpen() && el.destVoiceTitle.textContent === 'DIGA SEU DESTINO') {
-      setDestVoiceStatus('Não ouvi nada. Toque em Falar de novo.');
+      setDestVoiceStatus('Não ouvi nada. Diga REPETIR ou SEM DESTINO.');
       el.destVoiceRetryBtn.disabled = false;
     }
   };
@@ -2439,10 +2457,11 @@ function closeVoiceMenu({ restoreFocus = false, keepMode = false } = {}) {
   }
 }
 
-function voiceSay(text, { interrupt = true } = {}) {
+// force: perguntas que o motorista precisa ouvir, mesmo com os avisos falados desligados.
+function voiceSay(text, { interrupt = true, force = false } = {}) {
   if (!text) return;
   const volume = state.settings.volume;
-  if (state.settings.voice && volume > 0 && 'speechSynthesis' in window) {
+  if ((state.settings.voice || force) && volume > 0 && 'speechSynthesis' in window) {
     voiceCmd.suppressUntil = Date.now() + Math.max(900, text.length * 95 + 550);
     muteMicFor(text.length * 90 + 600);
     audio.speak(text, {
@@ -2455,8 +2474,9 @@ function voiceSay(text, { interrupt = true } = {}) {
   }
 }
 
+// Na tela cheia o checklist não aparece; nesse caso ele não pode segurar os comandos.
 function voiceCommandsBlocked() {
-  return Boolean(el.checklistModal) && !el.checklistModal.classList.contains('hidden');
+  return isShown(el.checklistModal);
 }
 
 function renderMicPill(on) {
@@ -2510,7 +2530,8 @@ function denyVoiceCommands() {
   renderVoiceTrainingStatus();
 }
 
-function onVoiceTranscript(finalText, interim = '') {
+// pure = false: havia fala fora da lista no meio. É conversa, não comando.
+function onVoiceTranscript(finalText, interim = '', pure = true) {
   if (Date.now() < voiceCmd.suppressUntil) return;
   const shown = `${finalText} ${interim}`.trim();
   if (voiceTraining.active) {
@@ -2518,7 +2539,8 @@ function onVoiceTranscript(finalText, interim = '') {
     return;
   }
   if (shown && voiceMenuOpen() && voiceCmd.mode !== 'wake') setVoiceMenuTranscript(shown);
-  if (finalText) {
+  if (shown && pointDraft && voiceCmd.mode === 'point') setVoiceFit('pointText', shown);
+  if (finalText && pure) {
     voiceCmd.lastText = finalText;
     if (voiceMenuOpen()) resetVoiceMenuAutoClose();
     handleVoiceFinalText(finalText);
@@ -2536,9 +2558,9 @@ function startOfflineRecognition() {
     free: voiceCmd.mode === 'point',
     // Enquanto o app fala, o microfone é ignorado: senão a própria voz vira comando.
     isMuted: () => Date.now() < voiceCmd.suppressUntil || Boolean(window.speechSynthesis?.speaking),
-    onText: (text, isFinal) => {
+    onText: (text, isFinal, pure) => {
       if (voiceCmd.rec !== rec) return;
-      if (isFinal) onVoiceTranscript(text);
+      if (isFinal) onVoiceTranscript(text, '', pure);
       else onVoiceTranscript('', text);
     },
     onListening: (on) => {
@@ -2730,7 +2752,7 @@ function startVoiceCommands() {
   voiceCmd.active = true;
   setVoiceMode('wake');
   ensureVoiceRecognition();
-  if (state.activeTrip) showToast('Comandos de voz ativos: diga "MENU" ou "FOTO"', 3200);
+  if (state.activeTrip) showToast('Voz ativa: diga FOTO, MARCAR PONTO ou MENU', 3200);
 }
 
 function stopVoiceCommands() {
@@ -2787,6 +2809,8 @@ function hearVoiceTraining(shown, finalText) {
   const words = [...TRAIN_WORDS].filter((word) => phrase.includes(` ${word} `))
     .sort((a, b) => phrase.indexOf(` ${a} `) - phrase.indexOf(` ${b} `));
   if (!words.length) return;
+  // FECHAR vale em qualquer janela, inclusive nesta. O atraso deixa ver a palavra ficar verde.
+  if (/^(fechar|fechar janela|sair)$/.test(phrase.trim())) setTimeout(() => { if (voiceTraining.active) closeSheets(); }, 900);
   words.forEach((word) => voiceTraining.heard.add(word));
   try { localStorage.setItem(VOICE_TRAIN_KEY, JSON.stringify([...voiceTraining.heard])); } catch { /* modo privado */ }
   renderVoiceTrainingMarks();
@@ -2804,7 +2828,7 @@ function openVoiceTraining() {
   voiceTraining.active = true;
   voiceTraining.denied = false;
   $id('voiceTrainHeard').textContent = '';
-  $id('voiceTrainList').innerHTML = VOICE_COMMANDS.map((command) => `<div class="voice-train-item">
+  $id('voiceTrainList').innerHTML = VOICE_COMMANDS.map((command, i) => `${command.group === VOICE_COMMANDS[i - 1]?.group ? '' : `<h3 class="voice-train-group">${escapeHtml(command.group)}</h3>`}<div class="voice-train-item">
       <div class="voice-train-name"><b>${escapeHtml(command.title)}</b><small>${escapeHtml(command.when)}</small></div>
       <p>${escapeHtml(command.desc)}</p>
       <div class="voice-train-words">${command.words.map((word) => `<span class="voice-word" data-voice-word="${normalizeVoiceText(word)}">${escapeHtml(word)}<i class="tick"></i></span>`).join('')}</div>
@@ -2854,27 +2878,119 @@ function openVoiceMenu({ announce = true } = {}) {
 
 function askVoiceEndConfirm() {
   if (!state.activeTrip) return;
-  setVoiceMode('confirm');
-  setVoiceMenuStatus('Confirma parar o trajeto? Diga confirmar ou cancelar.');
-  setVoiceMenuTranscript(voiceCmd.lastText || 'parar');
-  resetVoiceMenuAutoClose(25000);
-  voiceSay('Confirma parar o trajeto?');
+  askVoice({ question: 'Encerrar o trajeto?', run: finishTrip });
+}
+
+/* ---------- Ponto por voz: descrição livre, fotos opcionais, SALVAR ou CANCELAR ---------- */
+
+const POINT_ASK_MS = 15000;
+const POINT_GIVE_UP_MS = 45000;
+let pointDraft = null;
+
+function setPointStatus(text) {
+  $id('pointStatus').textContent = text;
+}
+
+// Sem resposta: pergunta de novo uma vez e depois desiste, para não cobrir o velocímetro.
+function restartPointTimers() {
+  clearTimeout(pointDraft.askTimer);
+  clearTimeout(pointDraft.endTimer);
+  pointDraft.askTimer = setTimeout(askPoint, POINT_ASK_MS);
+  pointDraft.endTimer = setTimeout(() => closePointModal('Ponto não salvo: fiquei sem resposta.'), POINT_GIVE_UP_MS);
+}
+
+function askPoint() {
+  const { note, shots } = pointDraft;
+  const photos = shots ? ` ${shots} ${shots === 1 ? 'foto' : 'fotos'}.` : '';
+  if (note) {
+    setPointStatus(`${photos.trim()} Diga SALVAR, FOTO ou CANCELAR.`.trim());
+    voiceSay(`${note}. Salvar ou cancelar?`, { force: true });
+  } else {
+    setPointStatus(`${photos.trim()} Fale o que é, ou diga SALVAR, FOTO ou CANCELAR.`.trim());
+    voiceSay('O que é este ponto?', { force: true });
+  }
 }
 
 function enterVoicePointMode() {
   const trip = state.activeTrip;
-  if (!trip) return;
-  if (trip.status !== 'active') {
-    setVoiceMenuStatus('Retome o trajeto antes de marcar um ponto.');
-    voiceSay('Retome o trajeto antes de marcar um ponto.');
-    resetVoiceMenuAutoClose();
+  if (!trip || pointDraft) return;
+  const fix = state.speed.lastFix;
+  const problem = trip.status !== 'active' ? 'Retome o trajeto antes de marcar um ponto.'
+    : !fix ? 'Aguardando sinal de GPS.'
+      : state.activePoints.length >= MAX_TRACK ? 'Limite de pontos atingido.' : '';
+  if (problem) {
+    showToast(problem, 3600);
+    voiceSay(problem);
     return;
   }
+  closeVoiceMenu({ restoreFocus: false });
+  // O lugar é o de agora: até a pessoa terminar de falar, o carro já andou.
+  pointDraft = { id: uuid(), trip, pointSeq: recordPointHere(trip, fix).seq, lat: fix.lat, lon: fix.lon, note: '', shots: 0 };
+  $id('pointModal').classList.remove('hidden');
+  $id('pointTitle').textContent = 'O que é este ponto?';
+  setVoiceFit('pointText', '');
+  if (!voiceCmd.active) startVoiceCommands();
   setVoiceMode('point');
-  setVoiceMenuTranscript('');
-  setVoiceMenuStatus('Diga o que é esse ponto.');
-  resetVoiceMenuAutoClose(25000);
-  voiceSay('Diga o que é o ponto.');
+  ensureVoiceRecognition();
+  vibrate(18);
+  askPoint();
+  restartPointTimers();
+}
+
+function closePointModal(message = '') {
+  if (!pointDraft) return;
+  clearTimeout(pointDraft.askTimer);
+  clearTimeout(pointDraft.endTimer);
+  pointDraft = null;
+  $id('pointModal').classList.add('hidden');
+  setVoiceMode('wake');
+  if (message) {
+    showToast(message, 3600);
+    voiceSay(message, { force: true });
+  }
+}
+
+function retryPoint() {
+  pointDraft.note = '';
+  $id('pointTitle').textContent = 'O que é este ponto?';
+  setVoiceFit('pointText', '');
+  setVoiceMode('point');
+  askPoint();
+  restartPointTimers();
+}
+
+async function savePoint() {
+  const draft = pointDraft;
+  closePointModal();
+  if (state.activeTrip !== draft.trip) {
+    showToast('O trajeto terminou antes de salvar o ponto.', 3600, 'alert');
+    return;
+  }
+  await saveMark(draft);
+  voiceSay('Ponto salvo.');
+}
+
+// "buraco na pista foto" e "buraco na pista salvar": a última palavra é comando; "foto da ponte" é descrição.
+function hearPoint(raw) {
+  let note = String(raw).replace(/\s+/g, ' ').trim().slice(0, 400);
+  const norm = normalizeVoiceText(note);
+  if (/^(cancelar|fechar|sair|voltar|desfazer)$/.test(norm)) {
+    closePointModal('Ponto cancelado.');
+    return;
+  }
+  const tail = note.match(/(?:^|\s)(salvar|(?:tirar |tira )?fotos?)[\s.,!]*$/i);
+  if (tail) note = note.slice(0, tail.index).trim();
+  if (note) {
+    pointDraft.note = note;
+    $id('pointTitle').textContent = 'Você disse';
+    // Daqui em diante só comandos: SALVAR, FOTO, REPETIR ou CANCELAR.
+    setVoiceMode('wake');
+  }
+  setVoiceFit('pointText', pointDraft.note);
+  restartPointTimers();
+  if (tail && /salvar/i.test(tail[1])) savePoint().catch(() => {});
+  else if (tail) takePhotos();
+  else askPoint();
 }
 
 async function voicePauseAction() {
@@ -2882,20 +2998,20 @@ async function voicePauseAction() {
   if (!trip) return;
   if (trip.status === 'paused') {
     await resumeTrip();
+    voiceSay('Trajeto retomado.');
     if (voiceMenuOpen()) {
       updateVoiceMenuUI();
       setVoiceMenuStatus('Trajeto retomado. Diga parar, pausar, vídeo ou ponto.');
       resetVoiceMenuAutoClose();
-      voiceSay('Trajeto retomado.');
     }
     return;
   }
   await pauseTrip('Trajeto pausado por comando de voz');
+  voiceSay('Trajeto pausado.');
   if (voiceMenuOpen()) {
     updateVoiceMenuUI();
     setVoiceMenuStatus('Trajeto pausado. Diga retomar ou parar.');
     resetVoiceMenuAutoClose();
-    voiceSay('Trajeto pausado.');
   }
 }
 
@@ -2943,25 +3059,6 @@ async function voiceToggleVideo() {
   setTimeout(() => ensureVoiceRecognition(), 700);
 }
 
-async function voicePointDescription(raw) {
-  const desc = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 400);
-  const norm = normalizeVoiceText(desc);
-  if (!norm) return;
-  if (/^(cancelar|fechar|sair|voltar)$/.test(norm)) {
-    setVoiceMode('menu');
-    setVoiceMenuStatus('Cancelado. Diga parar, pausar, vídeo ou ponto.');
-    setVoiceMenuTranscript('');
-    resetVoiceMenuAutoClose();
-    voiceSay('Cancelado.');
-    return;
-  }
-  setVoiceMode('wake');
-  await markPoint(desc);
-  closeVoiceMenu({ restoreFocus: false });
-  setVoiceMenuTranscript('');
-  ensureVoiceRecognition();
-}
-
 async function handleVoiceMenuCommand(norm) {
   if (!state.activeTrip) {
     closeVoiceMenu({ restoreFocus: false });
@@ -3002,90 +3099,498 @@ async function handleVoiceMenuCommand(norm) {
   voiceSay('Não entendi.');
 }
 
-async function handleVoiceConfirm(norm) {
-  if (!state.activeTrip) {
+/* ---------- Perguntas de sim ou não ---------- */
+
+const ASK_TIMEOUT_MS = 20000;
+let voiceAsk = null;
+
+// cancelIsYes: em "Cancelar o destino?", repetir CANCELAR confirma; em "Encerrar?", CANCELAR desiste.
+function askVoice({ question, run, onNo = null, cancelIsYes = false }) {
+  closeVoiceMenu({ restoreFocus: false });
+  closeVoiceAsk();
+  voiceAsk = { run, onNo, cancelIsYes, timer: setTimeout(() => answerVoiceAsk(false), ASK_TIMEOUT_MS) };
+  $id('voiceAskModal').classList.remove('hidden');
+  setVoiceFit('voiceAskText', question);
+  ensureVoiceRecognition();
+  voiceSay(question, { force: true });
+}
+
+function closeVoiceAsk() {
+  clearTimeout(voiceAsk?.timer);
+  voiceAsk = null;
+  $id('voiceAskModal').classList.add('hidden');
+}
+
+function answerVoiceAsk(yes) {
+  const ask = voiceAsk;
+  closeVoiceAsk();
+  if (yes) Promise.resolve(ask?.run()).catch(() => showToast('Não consegui concluir', 3600, 'alert'));
+  else ask?.onNo?.();
+}
+
+const YES_WORDS = new Set(['sim', 'confirmar', 'confirmo', 'pode', 'encerrar', 'finalizar', 'parar']);
+const NO_WORDS = new Set(['nao', 'nada', 'espera', 'aguarde', 'voltar', 'fechar', 'sair']);
+
+// Conversa no carro não pode responder a pergunta: todas as palavras precisam ser de resposta.
+function hearVoiceAsk(norm) {
+  const words = norm.split(' ');
+  const isCancel = (word) => word === 'cancelar';
+  if (words.every((word) => NO_WORDS.has(word) || (isCancel(word) && !voiceAsk.cancelIsYes))) answerVoiceAsk(false);
+  else if (words.every((word) => YES_WORDS.has(word) || (isCancel(word) && voiceAsk.cancelIsYes))) answerVoiceAsk(true);
+}
+
+/* ---------- Desfazer: a última ação pode ser cancelada por voz ---------- */
+
+const UNDO_MS = 3 * 60000;
+let lastAction = null;
+
+function setLastAction(question, run) {
+  lastAction = { question, run, until: Date.now() + UNDO_MS };
+}
+
+function undoTarget() {
+  if (!lastAction || Date.now() > lastAction.until) return null;
+  const { question, run } = lastAction;
+  return {
+    question,
+    run: async () => {
+      await run();
+      lastAction = null;
+    },
+  };
+}
+
+// Nas outras janelas, CANCELAR só fecha o que está aberto.
+const UNDO_LAYERS = new Set(['main', 'voiceMenu', 'menuSheet', 'tripSheet', 'summarySheet', 'stage', 'data', 'checklist']);
+
+// O que CANCELAR desfaz: primeiro o que está na tela, depois a última ação, por fim o trajeto.
+function cancelTarget(layer) {
+  if (layer === 'dest') return { question: 'Cancelar o destino?', run: cancelVoice };
+  if (layer === 'startSheet') return { question: 'Cancelar o novo trajeto?', run: () => closeSheets() };
+  if (layer === 'config') return { question: 'Sair dos ajustes sem salvar?', run: closeConfigPanel };
+  if (!UNDO_LAYERS.has(layer)) return null;
+  const { phase } = state.whip;
+  if (phase === 'starting' || phase === 'connecting') {
+    return { question: 'Cancelar a transmissão?', run: () => stopWhipBroadcast('comando de voz') };
+  }
+  const undo = undoTarget();
+  if (undo) return undo;
+  if (layer !== 'main') return null;
+  if (phase === 'live') return { question: 'Parar a transmissão?', run: () => stopWhipBroadcast('comando de voz') };
+  return null;
+}
+
+/* ---------- Onde estou ---------- */
+
+const WHERE_CLOSE_MS = 25000;
+let whereTimer = null;
+
+function closeWhere() {
+  clearTimeout(whereTimer);
+  $id('whereModal').classList.add('hidden');
+}
+
+async function showWhere() {
+  const modal = $id('whereModal');
+  const fix = recentFix();
+  modal.classList.remove('hidden');
+  clearTimeout(whereTimer);
+  whereTimer = setTimeout(closeWhere, WHERE_CLOSE_MS);
+  if (!fix) {
+    $id('whereStatus').textContent = '';
+    setVoiceFit('whereText', 'Sem sinal de GPS');
+    voiceSay('Estou sem sinal de GPS. Ainda não sei onde você está.', { force: true });
+    return;
+  }
+  const coords = `${fix.lat.toFixed(5)}, ${fix.lon.toFixed(5)}`;
+  $id('whereStatus').textContent = coords;
+  setVoiceFit('whereText', 'Procurando…');
+  const place = navigator.onLine ? await Promise.race([
+    reverseStreet(fix.lat, fix.lon).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), 7000)),
+  ]) : null;
+  if (modal.classList.contains('hidden')) return;
+  clearTimeout(whereTimer);
+  whereTimer = setTimeout(closeWhere, WHERE_CLOSE_MS);
+  if (place?.name) {
+    const parts = [...new Set([place.road, place.suburb, place.name, place.state].filter(Boolean))];
+    setVoiceFit('whereText', parts.join('\n'));
+    voiceSay(`Você está em: ${parts.join(', ')}.`, { force: true });
+    return;
+  }
+  const city = cityLabel(state.currentCity || state.activeTrip?.currentCity);
+  setVoiceFit('whereText', city ? `Perto de ${city}\n${coords.replace(', ', '\n')}` : coords.replace(', ', '\n'));
+  $id('whereStatus').textContent = 'Sem internet para achar a rua.';
+  voiceSay(`Não consegui achar a rua sem internet. ${city ? `A última cidade foi ${city}.` : 'As coordenadas estão na tela.'}`, { force: true });
+}
+
+/* ---------- Comandos de voz: cada um vale só na tela em que o botão aparece ---------- */
+
+function isShown(node) {
+  return Boolean(node) && !node.disabled && node.getClientRects().length > 0;
+}
+
+// Letra no maior tamanho que cabe na área: o celular fica longe de quem dirige.
+function setVoiceFit(id, text) {
+  const node = $id(id);
+  node.textContent = text;
+  // Palavra inteira enquanto der; só quebra no meio se não couber nem na menor letra.
+  node.style.overflowWrap = 'normal';
+  let size = Math.min(160, innerWidth * 0.24, innerHeight * 0.24);
+  node.style.fontSize = `${size}px`;
+  while (size > 22 && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1)) {
+    size *= 0.92;
+    node.style.fontSize = `${size}px`;
+  }
+  node.style.overflowWrap = '';
+}
+
+// A janela que está na frente. 'main' = velocímetro, com ou sem a câmera aberta.
+function voiceLayer() {
+  if (document.getElementById('welcomeRoot') || document.getElementById('plateGateRoot')) return 'gate';
+  if (document.getElementById('tourRoot')) return 'tour';
+  if (document.querySelector('dialog.photo-viewer[open]')) return 'viewer';
+  if (pointDraft) return 'point';
+  if (isShown($id('whereModal'))) return 'where';
+  if (voiceMenuOpen()) return 'voiceMenu';
+  if (stageDecisionModalOpen()) return 'stage';
+  if (destVoiceModalOpen()) return 'dest';
+  if (isShown(el.checklistModal)) return 'checklist';
+  if (activeSheetId) return activeSheetId;
+  if (isShown(el.configPanel)) return 'config';
+  if (isShown(el.historyPanel)) return 'history';
+  if (isShown(el.dataPanel)) return 'data';
+  return 'main';
+}
+
+function layerRoot(layer) {
+  if (layer === 'viewer') return document.querySelector('dialog.photo-viewer[open]');
+  return { config: el.configPanel, history: el.historyPanel, data: el.dataPanel }[layer] || $id(layer);
+}
+
+// Devolve a ação de tocar no primeiro botão visível; null se ele não está na tela.
+function tap(selector, root = document) {
+  const button = [...root.querySelectorAll(selector)].find(isShown);
+  return button ? () => button.click() : null;
+}
+
+// Item do menu de opções: só existe com o menu aberto.
+function menuItem(layer, targetId) {
+  return layer === 'menuSheet' ? tap(`[data-menu-target="${targetId}"]`, $id('menuSheet')) : null;
+}
+
+function fromMenu(layer, targetId) {
+  if (layer !== 'menuSheet') return null;
+  return () => {
+    closeSheets({ skipAnim: true });
+    $id(targetId).click();
+  };
+}
+
+// Na tela cheia as folhas ficam escondidas: sai dela antes de abrir outra tela.
+function openFromVoice(open) {
+  return () => {
     closeVoiceMenu({ restoreFocus: false });
-    return;
-  }
-  if (/\b(cancelar|nao|voltar|nada|espera|aguarde)\b/.test(norm)) {
-    setVoiceMode('menu');
-    setVoiceMenuStatus('Cancelado. Diga parar, pausar, vídeo ou ponto.');
-    setVoiceMenuTranscript('');
-    resetVoiceMenuAutoClose();
-    voiceSay('Cancelado.');
-    return;
-  }
-  if (/\b(confirmar|confirmo|sim|pode|parar|encerrar|finalizar)\b/.test(norm)) {
-    setVoiceMenuStatus('Encerrando trajeto…');
-    setVoiceMenuTranscript(voiceCmd.lastText);
-    closeVoiceMenu({ restoreFocus: false, keepMode: true });
-    stopVoiceCommands();
-    await finishTrip();
-    return;
-  }
-  setVoiceMenuStatus('Confirma parar o trajeto? Diga confirmar ou cancelar.');
-  resetVoiceMenuAutoClose(25000);
-  voiceSay('Confirma parar o trajeto?');
+    exitFocusMode();
+    closeSheets({ skipAnim: true });
+    open();
+  };
 }
 
-// FOTO vale em qualquer momento. Na descrição do ponto, só se for a fala inteira ("foto da ponte" é descrição).
-function isPhotoCommand(norm) {
-  return voiceCmd.mode === 'point' ? /^(tirar )?fotos?$/.test(norm) : /\bfotos?\b/.test(norm);
+const TRIP_LAYERS = new Set(['main', 'voiceMenu', 'menuSheet', 'tripSheet', 'stage', 'data']);
+
+// Comando do trajeto: fecha a folha que estiver na frente e age, sem sair da tela cheia.
+function onTrip(layer, act) {
+  const trip = state.activeTrip;
+  if (!trip || trip.status === 'finished' || !TRIP_LAYERS.has(layer)) return null;
+  return () => {
+    closeVoiceMenu({ restoreFocus: false });
+    if (activeSheetId) closeSheets({ skipAnim: true });
+    if (layer === 'data') applyDataPanelOpen(false);
+    return act(trip);
+  };
 }
 
-// Comandos de tela: valem a qualquer momento, menos ao descrever um ponto ou confirmar a parada.
-function handleVoiceScreenCommand(norm) {
-  if (voiceCmd.mode === 'point' || voiceCmd.mode === 'confirm') return false;
-  if (/\b(expandir|abrir tela)\b/.test(norm)) {
+function closeLayer(layer) {
+  const closers = {
+    tour: () => endTour(),
+    viewer: () => layerRoot('viewer').close(),
+    point: () => closePointModal('Ponto cancelado.'),
+    where: closeWhere,
+    voiceMenu: () => closeVoiceMenu({ restoreFocus: false }),
+    dest: cancelVoice,
+    checklist: closeChecklistModal,
+    config: closeConfigPanel,
+    history: hideHistoryPanel,
+    data: () => applyDataPanelOpen(false),
+    main: isShown(el.camWindow) ? closeCamWindow : null,
+    gate: null,
+    stage: null,
+  };
+  return layer in closers ? closers[layer] : () => closeSheets();
+}
+
+function scrollLayer(layer, dir) {
+  const root = layerRoot(layer);
+  if (!root) return null;
+  const box = [root, ...root.querySelectorAll('*')].find((node) => node.scrollHeight > node.clientHeight + 8
+    && /auto|scroll/.test(getComputedStyle(node).overflowY));
+  return box ? () => box.scrollBy({ top: dir * box.clientHeight * 0.75, behavior: 'smooth' }) : null;
+}
+
+function syncSoundInputs() {
+  const percent = Math.round(state.settings.volume * 100);
+  el.volumeRange.value = String(percent);
+  el.volumeValue.textContent = `${percent}%`;
+  el.soundCheck.checked = state.settings.sound;
+  saveSettingsLocal(state.settings);
+}
+
+function changeVolume(step) {
+  state.settings.volume = clamp(Math.round((state.settings.volume + step) * 10) / 10, 0, 1);
+  syncSoundInputs();
+  showToast(`Volume ${Math.round(state.settings.volume * 100)}%`);
+  if (state.settings.volume > 0) audio.chime('reminder', state.settings.volume);
+}
+
+function setSound(on) {
+  state.settings.sound = on;
+  syncSoundInputs();
+  showToast(on ? 'Sons de alerta ligados' : 'Sons de alerta desligados');
+}
+
+function stepLook(phrase) {
+  const next = (list, current, dir = 1) => list[(Math.max(0, list.indexOf(current)) + dir + list.length) % list.length];
+  if (phrase === 'proximo velocimetro') {
+    tap('[data-look-tab="gauges"]')?.();
+    selectGaugeStyle(next(Object.keys(GAUGE_STYLES), state.settings.gaugeStyle));
+  } else if (phrase === 'proxima fonte') {
+    state.settings.speedFont = next(SPEED_FONT_IDS, state.settings.speedFont);
+    applySpeedFont(state.settings.speedFont);
+    saveSettingsLocal(state.settings);
+  } else {
+    tap('[data-look-tab="scenarios"]')?.();
+    const buttons = [...document.querySelectorAll('[data-scenario-choice]')];
+    const current = buttons.find((button) => button.getAttribute('aria-pressed') === 'true');
+    if (buttons.length) selectScenario(next(buttons, current, phrase.startsWith('proximo') ? 1 : -1).dataset.scenarioChoice);
+  }
+}
+
+function startVoiceVideo() {
+  if (isTransmitting()) {
+    showToast('Já está transmitindo. Para encerrar, diga PARAR VÍDEO.', 3600);
+    return null;
+  }
+  return voiceToggleVideo();
+}
+
+// Chave = id em voice-words.js. Recebe a tela da frente e a frase; devolve a ação,
+// um texto explicando por que não dá, ou null quando o comando não vale ali.
+const VOICE_ACTIONS = {
+  photo: () => () => takePhotos(),
+  where: (layer) => (layer === 'gate' || layer === 'point' ? null : () => {
+    closeVoiceMenu({ restoreFocus: false });
+    return showWhere();
+  }),
+  close: (layer) => closeLayer(layer),
+  cancel: (layer, phrase) => {
+    if (layer === 'point') return phrase === 'cancelar' ? closeLayer(layer) : null;
+    if (layer === 'gate') return null;
+    if (phrase === 'desfazer' && !UNDO_LAYERS.has(layer)) return null;
+    const target = phrase === 'desfazer' ? undoTarget() : cancelTarget(layer);
+    if (target) return () => askVoice({ ...target, cancelIsYes: true });
+    if (phrase === 'cancelar' && layer !== 'main') return closeLayer(layer);
+    return (phrase === 'cancelar' && onTrip(layer, askVoiceEndConfirm)) || 'Não há nada para cancelar';
+  },
+  confirm: (layer) => {
+    if (layer === 'gate') return tap('#welcomeRoot .welcome-go');
+    const main = { point: 'save', dest: 'locate', startSheet: 'start', config: 'save', destinoInfoSheet: 'destHelp', checklist: 'ready' }[layer];
+    return main ? VOICE_ACTIONS[main](layer, main === 'destHelp' ? 'entendi' : '') : null;
+  },
+  back: (layer) => {
+    if (layer === 'tour') return tap('#tourRoot .tour-prev') || closeLayer(layer);
+    if (layer === 'history') return () => el.historyBackBtn.click();
+    if (layer === 'destinoInfoSheet') return () => openSheet('startSheet');
+    return closeLayer(layer);
+  },
+  scroll: (layer, phrase) => scrollLayer(layer, phrase === 'descer' ? 1 : -1),
+  expand: (layer) => (layer === 'gate' || layer === 'point' || layer === 'dest' ? null : () => {
     closeVoiceMenu({ restoreFocus: false });
     if (!state.focusMode) el.fullscreenBtn.click();
+  }),
+  reduce: () => (state.focusMode ? exitFocusMode : null),
+  volume: (layer, phrase) => () => changeVolume(phrase.startsWith('aumentar') ? 0.2 : -0.2),
+  sound: (layer, phrase) => () => setSound(phrase.startsWith('ligar')),
+
+  options: (layer) => (['gate', 'point', 'dest', 'stage', 'menuSheet'].includes(layer) ? null
+    : openFromVoice(() => $id('menuFab').click())),
+  settings: (layer) => openIdle(layer, () => { if (!isShown(el.configPanel)) el.settingsBtn.click(); }),
+  trips: (layer) => openIdle(layer, () => el.historyBtn.click()),
+  look: (layer) => openIdle(layer, () => el.appearanceBtn.click()),
+  speakSpeed: (layer) => (layer === 'main' ? () => el.speakNumBtn.click() : null),
+  training: (layer) => (layer === 'main' || layer === 'menuSheet' ? openFromVoice(openVoiceTraining) : null),
+
+  home: (layer) => menuItem(layer, 'homeBtn'),
+  data: (layer) => menuItem(layer, 'dataPanelBtn'),
+  about: (layer) => menuItem(layer, 'aboutBtn'),
+  signal: (layer) => fromMenu(layer, 'gpsStatusBtn'),
+  internet: (layer) => fromMenu(layer, 'syncPill'),
+  help: (layer) => fromMenu(layer, 'tourBtn'),
+  brightness: (layer) => fromMenu(layer, 'brightnessToggle'),
+  version: (layer) => (layer === 'aboutSheet' || layer === 'menuSheet' ? () => openHistory() : null),
+
+  newTrip: (layer) => (layer === 'main' && !state.activeTrip ? openFromVoice(startVoiceTrip) : null),
+  skipDest: (layer) => (!state.activeTrip && (layer === 'dest' || layer === 'startSheet') ? startSkipDestTrip : null),
+  dictate: (layer) => (layer === 'startSheet' ? () => startDestVoice() : null),
+  retry: (layer) => {
+    if (layer === 'point') return retryPoint;
+    if (layer === 'where') return showWhere;
+    if (layer === 'dest') return tap('#destVoiceRetryBtn');
+    return layer === 'geoSheet' ? tap('#geoRetryBtn') : null;
+  },
+  locate: (layer) => (layer === 'dest' ? tap('#destVoiceConfirmBtn') : null),
+  pick: (layer, phrase) => {
+    const list = { dest: '#destVoiceResults .dest-voice-result', startSheet: '#destResults .search-result' }[layer];
+    const button = list && [...document.querySelectorAll(list)][['primeiro', 'segundo', 'terceiro'].indexOf(phrase)];
+    return isShown(button) ? () => button.click() : null;
+  },
+  clear: (layer) => (layer === 'startSheet' ? tap('#destClearBtn') : null),
+  destHelp: (layer, phrase) => {
+    if (phrase === 'entendi') return layer === 'destinoInfoSheet' ? () => openSheet('startSheet') : null;
+    return layer === 'startSheet' ? () => openSheet('destinoInfoSheet') : null;
+  },
+  start: (layer) => {
+    if (layer === 'gate') return tap('#welcomeRoot .welcome-go');
+    return layer === 'startSheet' ? tap('#startTripBtn') || 'Diga DESTINO ou SEM DESTINO' : null;
+  },
+  startVideo: (layer) => (layer === 'startSheet' ? tap('#startVideoBtn') || 'Diga DESTINO ou SEM DESTINO' : null),
+  ready: (layer) => (layer === 'checklist' ? tap('#checklistDoneBtn') : null),
+
+  pause: (layer) => {
+    if (layer === 'stage') return tap('#stagePauseBtn');
+    return state.activeTrip?.status === 'active' ? onTrip(layer, voicePauseAction) : null;
+  },
+  resume: (layer) => {
+    if (!state.activeTrip) return ['main', 'menuSheet', 'summarySheet'].includes(layer) ? reopenLastTrip : null;
+    return state.activeTrip.status === 'paused' ? onTrip(layer, voicePauseAction) : null;
+  },
+  mark: (layer) => onTrip(layer, enterVoicePointMode),
+  finish: (layer) => onTrip(layer, askVoiceEndConfirm),
+  newStage: (layer) => (layer === 'stage' ? tap('#stageNewBtn') : null),
+  live: (layer) => onTrip(layer, startVoiceVideo),
+  stopLive: (layer) => (isTransmitting() ? onTrip(layer, () => stopWhipBroadcast('comando de voz')) : null),
+  camera: (layer, phrase) => {
+    const open = isShown(el.camWindow);
+    if (phrase === 'fechar camera') return open ? closeCamWindow : null;
+    if (phrase === 'virar camera') return open ? () => el.camFlipBtn.click() : null;
+    return open ? null : onTrip(layer, () => { exitFocusMode(); openCamWindow(); });
+  },
+  controls: (layer) => onTrip(layer, () => { exitFocusMode(); openTripSheet(); }),
+
+  lastTrip: (layer) => (layer === 'history' ? tap('.trip-card', el.historyBody) : null),
+  details: (layer) => {
+    if (layer === 'summarySheet') return tap('#summaryOpenDetailBtn');
+    return layer === 'tripSheet' ? tap('#openDetailFromSheetBtn') : null;
+  },
+  tripGallery: (layer) => {
+    if (layer === 'viewer') return tap('[data-viewer-trip]', layerRoot(layer));
+    return layer === 'history' ? tap('[data-gallery="trip"]', el.historyBody) : null;
+  },
+  photoGallery: (layer) => (layer === 'history' ? tap('[data-gallery="photos"]', el.historyBody) : null),
+  lastPhoto: (layer) => (layer === 'history' && state.historyView === 'photos' ? tap('[data-photo-open]', el.historyBody) : null),
+  wholeTrip: (layer) => (layer === 'history' ? tap('[data-action="map-reset"]', el.historyBody) : null),
+  csv: (layer) => exportAction(layer, '#summaryExportCsvBtn', 'export-csv'),
+  txt: (layer) => exportAction(layer, '#summaryExportTxtBtn', 'export-txt'),
+  share: (layer) => {
+    if (layer === 'tripSheet') return tap('[data-share-action="create"]', el.shareBox);
+    return layer === 'history' ? tap('[data-action="create-share"]', el.historyBody) : null;
+  },
+  copy: (layer) => {
+    if (layer === 'tripSheet') return tap('[data-share-action="copy"]', el.shareBox);
+    if (layer === 'data') return tap('#copyRecordBtn');
+    return layer === 'history' ? tap('[data-action="copy-share"]', el.historyBody) : null;
+  },
+  download: (layer) => (layer === 'viewer' ? tap('[data-photo-save]', layerRoot(layer)) : null),
+  refresh: (layer) => (layer === 'history' ? () => el.historyRefreshBtn.click() : null),
+  send: (layer) => (layer === 'syncSheet' ? tap('#syncRetryBtn') : null),
+
+  nextLook: (layer, phrase) => (layer === 'appearanceSheet' ? () => stepLook(phrase) : null),
+  save: (layer) => {
+    if (layer === 'point') return savePoint;
+    return layer === 'config' ? () => el.saveSettingsBtn.click() : null;
+  },
+  testSound: (layer) => (layer === 'config' ? () => el.testVoiceBtn.click() : null),
+  addRow: (layer, phrase) => (layer === 'config'
+    ? () => (phrase === 'adicionar item' ? el.addChecklistBtn : el.addReminderBtn).click() : null),
+  tourStep: (layer, phrase) => (layer === 'tour' ? tap(phrase === 'pular' ? '#tourRoot .tour-skip' : '#tourRoot .tour-next') : null),
+};
+
+// Telas que o app só oferece sem trajeto em andamento.
+function openIdle(layer, open) {
+  if (layer !== 'main' && layer !== 'menuSheet') return null;
+  return state.activeTrip ? 'Disponível depois de encerrar o trajeto' : openFromVoice(open);
+}
+
+function exportAction(layer, summarySelector, action) {
+  if (layer === 'summarySheet') return tap(summarySelector);
+  return layer === 'history' ? tap(`[data-action="${action}"]`, el.historyBody) : null;
+}
+
+const VOICE_PHRASES = new Map();
+for (const { id, words } of VOICE_COMMANDS) {
+  if (!id) continue;
+  for (const word of words) {
+    const phrase = normalizeVoiceText(word);
+    VOICE_PHRASES.set(phrase, [...(VOICE_PHRASES.get(phrase) || []), id]);
+  }
+}
+
+// A fala inteira precisa ser o comando: "essa foto ficou boa" é conversa. Devolve true se a fala foi tratada.
+function runVoiceCommand(phrase) {
+  const layer = voiceLayer();
+  for (const id of VOICE_PHRASES.get(phrase) || []) {
+    const action = VOICE_ACTIONS[id](layer, phrase);
+    if (!action) continue;
+    if (typeof action === 'string') {
+      showToast(action, 3200);
+      voiceSay(action);
+    } else {
+      vibrate(15);
+      Promise.resolve(action()).catch(() => showToast('Não consegui concluir', 3600, 'alert'));
+    }
     return true;
   }
-  if (/\b(opcoes|ajustes)\b/.test(norm)) {
-    closeVoiceMenu({ restoreFocus: false });
-    // Na tela cheia as folhas ficam escondidas.
-    exitFocusMode();
-    if (activeSheetId !== 'menuSheet') $id('menuFab').click();
-    return true;
-  }
-  return false;
+  return VOICE_PHRASES.has(phrase) && layer !== 'voiceMenu';
 }
 
 function handleVoiceFinalText(raw) {
-  const norm = normalizeVoiceText(raw);
+  // "foto foto": quem não viu resposta repete a palavra.
+  const norm = normalizeVoiceText(raw).replace(/^(.+?)(?: \1)+$/, '$1');
   if (!norm) return;
-  if (isPhotoCommand(norm)) {
-    takePhotos();
+  if (voiceAsk) {
+    hearVoiceAsk(norm);
     return;
   }
-  if (voiceCommandsBlocked()) return;
+  if (pointDraft && voiceCmd.mode === 'point') {
+    hearPoint(raw);
+    return;
+  }
+  if (pointDraft && VOICE_PHRASES.has(norm)) restartPointTimers();
+  if (runVoiceCommand(norm) || pointDraft || voiceCommandsBlocked()) return;
   const trip = state.activeTrip;
-  if (!trip && isSkipDestCommand(norm)
-    && (destVoiceModalOpen() || !el.startSheet.classList.contains('hidden'))) {
-    el.destVoiceSkipBtn.click();
-    return;
-  }
-  if (handleVoiceScreenCommand(norm)) return;
   if (!trip || trip.status === 'finished') {
     closeVoiceMenu({ restoreFocus: false });
-    return;
-  }
-  if (voiceCmd.mode === 'point') {
-    voicePointDescription(raw).catch(() => {});
-    return;
-  }
-  if (voiceCmd.mode === 'confirm') {
-    handleVoiceConfirm(norm).catch(() => {});
     return;
   }
   if (voiceCmd.mode === 'menu') {
     handleVoiceMenuCommand(norm).catch(() => {});
     return;
   }
-  if (!/\bmenu\b/.test(norm)) return;
+  const rest = norm.match(/^menu\b(.*)$/);
+  if (!rest) return;
   openVoiceMenu({ announce: false });
-  const rest = norm.replace(/^.*?\bmenu\b/, '').trim();
-  if (rest) handleVoiceMenuCommand(rest).catch(() => {});
+  const option = rest[1].trim();
+  if (option) handleVoiceMenuCommand(option).catch(() => {});
   else voiceSay('Menu aberto.');
 }
 
@@ -3142,7 +3647,9 @@ async function takePhotos() {
   photoBusy = true;
   const shotId = uuid();
   const trip = state.activeTrip;
-  const spot = recentFix();
+  // Ponto sendo descrito: as fotos ficam ligadas a ele, no lugar dele.
+  const point = pointDraft;
+  const spot = point || recentFix();
   const kmh = Math.round(state.speed.smoothed);
   let saved = 0;
   let located = false;
@@ -3156,7 +3663,7 @@ async function takePhotos() {
       const photo = {
         id: uuid(), shotId, t: Date.now(), facing, ...shot,
         lat: fix?.lat ?? null, lon: fix?.lon ?? null, acc: fix?.acc ?? null, kmh,
-        tripId: trip?.id ?? null, tripName: trip?.name ?? null,
+        tripId: trip?.id ?? null, tripName: trip?.name ?? null, markId: point?.id ?? null,
       };
       await addPhoto(photo);
       saved += 1;
@@ -3203,13 +3710,27 @@ async function takePhotos() {
     navigator.storage?.persist?.().catch(() => {});
     const text = `${saved === 1 ? '1 foto salva' : `${saved} fotos salvas`}${located ? '' : ' · sem GPS'}`;
     endPhotoFx(text);
-    voiceSay(located ? 'Foto salva.' : 'Foto salva sem localização.', { interrupt: false });
+    setLastAction('Apagar a última foto?', () => removeShot(shotId));
+    if (point && pointDraft === point) {
+      point.shots += saved;
+      restartPointTimers();
+      askPoint();
+    } else {
+      voiceSay(located ? 'Foto salva.' : 'Foto salva sem localização.', { interrupt: false });
+    }
     if (trip && state.activeTrip === trip) flushBuffer(trip).then(() => requestSync(false));
   } else {
     const text = failure?.name === 'NotAllowedError' ? 'Permita a câmera para tirar fotos' : 'Não consegui tirar a foto';
     endPhotoFx(text);
     voiceSay(text, { interrupt: false });
   }
+}
+
+async function removeShot(shotId) {
+  const photos = (await getAllPhotos()).filter((photo) => photo.shotId === shotId);
+  for (const photo of photos) await deletePhoto(photo.id);
+  showToast(photos.length === 1 ? 'Foto apagada' : 'Fotos apagadas');
+  voiceSay('Foto apagada.');
 }
 
 function setDestVoiceStatus(text = '', { spinner = false } = {}) {
@@ -3318,7 +3839,7 @@ function renderDestVoiceResults(results) {
     return;
   }
   el.destVoiceTitle.textContent = 'Escolha o destino';
-  setDestVoiceStatus(`${results.length} ${results.length === 1 ? 'local encontrado' : 'locais encontrados'}. Toque para escolher.`);
+  setDestVoiceStatus(`${results.length} ${results.length === 1 ? 'local encontrado' : 'locais encontrados'}. Diga PRIMEIRO, SEGUNDO ou TERCEIRO.`);
   results.forEach((r) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -4687,6 +5208,7 @@ async function startTrip({ withVideo = false, noDest = false } = {}) {
     state.speed.lastFix = null;
     state.odoAnchor = null;
     state.summaryData = null;
+    lastAction = null;
 
     await putTrip(stripRuntime(trip));
     await setMeta('activeTripId', trip.id);
@@ -4772,6 +5294,7 @@ async function finalizePausedTrip(trip, now, reasonText = '') {
   updateStageCountdown(trip);
   showToast(reasonText || 'Trajeto pausado');
   vibrate(20);
+  setLastAction('Cancelar a pausa e retomar o trajeto?', resumeTrip);
   requestSync(false);
 }
 
@@ -4810,6 +5333,7 @@ async function resumeTrip() {
     pushLive(trip, true);
     if (trip.destinationLat != null && trip.destinationLon != null && trip.routeStatus !== 'ready') prepareRoute(trip);
   }
+  setLastAction('Pausar o trajeto de novo?', () => pauseTrip());
   requestSync(false);
 }
 
@@ -4887,6 +5411,7 @@ async function finalizeFinishedTrip(trip, now) {
   vibrate([30, 80, 30]);
   computeKmTodayBase().catch(() => {});
   renderSummary();
+  setLastAction('Retomar o trajeto encerrado?', reopenLastTrip);
   requestSync(false);
   startIdleVoice();
 }
@@ -4901,6 +5426,34 @@ async function finishTrip() {
   }
   closeStageDecisionModal();
   await finalizeFinishedTrip(trip, now);
+}
+
+const REOPEN_MS = 2 * 3600000;
+
+// Encerrou por engano: o último trajeto volta a andar. O tempo entre encerrar e retomar conta como pausa.
+async function reopenLastTrip() {
+  if (state.activeTrip) return;
+  const trip = (await getAllTrips())
+    .filter((t) => t.status === 'finished' && Date.now() - (t.endedAt || 0) < REOPEN_MS)
+    .sort((a, b) => b.endedAt - a.endedAt)[0];
+  if (!trip) {
+    showToast('Nenhum trajeto encerrado nas últimas 2 horas', 3600);
+    voiceSay('Não há trajeto encerrado há pouco para retomar.');
+    return;
+  }
+  Object.assign(trip, { status: 'paused', stageState: 'paused', pausedAt: trip.endedAt, endedAt: null, resumeAt: 0 });
+  await writeTrip(trip);
+  await setMeta('activeTripId', trip.id);
+  await setMeta('pendingLive', null);
+  closeSheets({ skipAnim: true });
+  if (!el.historyPanel.classList.contains('hidden')) hideHistoryPanel();
+  state.summaryData = null;
+  await restoreActiveTrip();
+  await resumeTrip();
+  lastAction = null;
+  computeKmTodayBase().catch(() => {});
+  startVoiceCommands();
+  voiceSay('Trajeto retomado.');
 }
 
 /* ---------- Menu: mostra só o que vale para o estado do trajeto ---------- */
@@ -5417,6 +5970,19 @@ function toggleConfigPanel() {
   else closeConfigPanel();
 }
 
+function applySettings() {
+  applyVisibility(state.settings.visibility, false);
+  applySpeedFont(state.settings.speedFont);
+  applyGaugeStyle(state.settings.gaugeStyle);
+  buildTicks();
+  refreshSpeedDisplay();
+  updatePeakMarker();
+  applyDataPanelOpen(state.settings.dataPanelOpen, false);
+  if (!state.settings.voiceCommands) stopVoiceCommands();
+  else if (state.activeTrip) startVoiceCommands();
+  else startIdleVoice({ askPermission: true });
+}
+
 async function saveSettings() {
   // A placa é obrigatória: os ajustes não aceitam apagá-la nem uma placa fora do padrão.
   const plateTyped = el.plateInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -5452,24 +6018,23 @@ async function saveSettings() {
     liveDefault: el.liveDefaultCheck.checked,
     skipVideoAuto: el.skipVideoCheck.checked,
   };
+  const previous = state.settings;
   state.settings = normalizeSettings(next);
   if (!saveSettingsLocal(state.settings)) {
     el.settingsError.textContent = 'Não consegui salvar os ajustes neste aparelho.';
     el.settingsError.classList.remove('hidden');
     return;
   }
-  applyVisibility(state.settings.visibility, false);
-  applySpeedFont(state.settings.speedFont);
-  applyGaugeStyle(state.settings.gaugeStyle);
-  buildTicks();
-  refreshSpeedDisplay();
-  updatePeakMarker();
-  applyDataPanelOpen(state.settings.dataPanelOpen, false);
-  if (!state.settings.voiceCommands) stopVoiceCommands();
-  else if (state.activeTrip) startVoiceCommands();
-  else startIdleVoice({ askPermission: true });
+  applySettings();
   closeConfigPanel();
   syncVehicle(true);
+  setLastAction('Desfazer os ajustes salvos?', () => {
+    state.settings = previous;
+    saveSettingsLocal(previous);
+    applySettings();
+    syncVehicle(true);
+    showToast('Ajustes anteriores de volta');
+  });
   showToast('Configuração salva');
 }
 
@@ -5928,6 +6493,7 @@ function eventDescription(ev) {
     case 'reminder_due': return `Lembrete: ${d.label || 'aviso'}`;
     case 'speed_alert': return `Excesso de velocidade: ${d.speedKmh ?? '—'} km/h (limite ${d.limit ?? '—'})`;
     case 'mark': return `Ponto manual${d.note ? `: ${d.note}` : ''}`;
+    case 'mark_removed': return 'Ponto apagado';
     case 'photo': return `Foto ${d.facing === 'user' ? 'frontal' : 'traseira'}`;
     case 'stage_started': return `Trecho ${d.index ?? ''} iniciado`;
     case 'stage_ended': return `Trecho ${d.index ?? ''} encerrado${Number.isFinite(d.durationMs) ? ` · ${fmtDuration(d.durationMs)}` : ''}`;
@@ -6117,21 +6683,25 @@ async function renderPhotosView() {
 
 // Registros do trajeto em ordem: as duas fotos de um mesmo comando viram um item só; pontos marcados entram junto.
 function tripGalleryItems(photos, events) {
-  const shots = new Map();
-  for (const p of photos) {
-    const item = shots.get(p.shotId) || { kind: 'photo', t: p.t, photos: [] };
-    item.photos.push(p);
-    item.t = Math.min(item.t, p.t);
-    if (p.lat != null) item.coord = [p.lat, p.lon];
-    item.place ||= p.place;
-    shots.set(p.shotId, item);
-  }
-  for (const item of shots.values()) item.photos.sort((a, b) => a.t - b.t);
   const marks = events.filter((ev) => ev.type === 'mark').map((ev) => ({
-    kind: 'mark', t: ev.t, photos: [], note: ev.data?.note || '',
+    kind: 'mark', markId: ev.data?.markId, t: ev.t, photos: [], note: ev.data?.note || '',
     coord: Number.isFinite(ev.data?.lat) && Number.isFinite(ev.data?.lon) ? [ev.data.lat, ev.data.lon] : null,
   }));
-  return [...shots.values(), ...marks].sort((a, b) => a.t - b.t);
+  const shots = new Map();
+  for (const p of photos) {
+    // Foto tirada ao descrever um ponto aparece dentro dele.
+    const mark = p.markId && marks.find((m) => m.markId === p.markId);
+    const item = mark || shots.get(p.shotId) || { kind: 'photo', t: p.t, photos: [] };
+    item.photos.push(p);
+    item.place ||= p.place;
+    if (mark) continue;
+    item.t = Math.min(item.t, p.t);
+    if (p.lat != null) item.coord = [p.lat, p.lon];
+    shots.set(p.shotId, item);
+  }
+  const items = [...shots.values(), ...marks];
+  for (const item of items) item.photos.sort((a, b) => a.t - b.t);
+  return items.sort((a, b) => a.t - b.t);
 }
 
 async function renderTripGallery(tripId = null) {
@@ -6630,8 +7200,55 @@ function hideHistoryPanel() {
 
 /* ---------- Eventos gerais ---------- */
 
-async function markPoint(note = '') {
-  const description = typeof note === 'string' ? note.trim().slice(0, 400) : '';
+// Ponto comum do traçado, no lugar e na hora em que o comando foi dado.
+function recordPointHere(trip, f) {
+  const record = addRecord(trip, {
+    type: 'point', t: Date.now(), lat: f.lat, lon: f.lon, alt: f.alt, acc: f.acc,
+    kmh: Math.round(state.speed.smoothed * 10) / 10, heading: f.heading, mark: false,
+  });
+  state.activePoints.push({
+    seq: record.seq, t: record.t, lat: record.lat, lon: record.lon, alt: record.alt,
+    acc: record.acc, kmh: record.kmh, heading: record.heading, mark: false,
+  });
+  return record;
+}
+
+async function setPointMark(trip, seq, mark) {
+  const index = state.activePoints.findIndex((p) => p.seq === seq);
+  if (index < 0) return;
+  const point = { ...state.activePoints[index], mark };
+  state.activePoints[index] = point;
+  // Grava o que estiver pendente antes: senão o bloco antigo sobrescreveria a marcação.
+  await flushBuffer(trip);
+  await addPoints(trip.id, [point]);
+}
+
+// O servidor aplica a marcação ao receber o evento (pointSeq).
+async function saveMark({ id, trip, pointSeq, lat, lon, note }) {
+  const event = recordEvent(trip, 'mark', { lat, lon, markId: id, pointSeq, ...(note ? { note } : {}) });
+  setLastAction('Apagar o último ponto marcado?', () => removeMark(trip, event.seq, pointSeq));
+  showToast(note ? `Ponto marcado: ${note}` : 'Ponto marcado', note ? 4200 : 2600);
+  vibrate(18);
+  await setPointMark(trip, pointSeq, true);
+  requestSync(false);
+  if (activeSheetId === 'tripSheet') refreshTripSheetLive();
+}
+
+async function removeMark(trip, markSeq, pointSeq) {
+  if (state.activeTrip?.id !== trip.id) {
+    showToast('O trajeto já foi encerrado. Diga RETOMAR TRAJETO antes de apagar o ponto.', 4200);
+    return;
+  }
+  recordEvent(state.activeTrip, 'mark_removed', { markSeq, pointSeq });
+  state.activeEvents = state.activeEvents.filter((ev) => ev.seq !== markSeq);
+  await setPointMark(state.activeTrip, pointSeq, false);
+  await deleteEvent(trip.id, markSeq);
+  showToast('Ponto apagado');
+  voiceSay('Ponto apagado.');
+  requestSync(false);
+}
+
+async function markPoint() {
   const trip = state.activeTrip;
   if (!trip) {
     showToast('Inicie um trajeto para marcar pontos');
@@ -6650,21 +7267,7 @@ async function markPoint(note = '') {
     showToast('Limite de pontos atingido');
     return;
   }
-  const seqRecord = addRecord(trip, {
-    type: 'point', t: Date.now(), lat: f.lat, lon: f.lon, alt: f.alt, acc: f.acc,
-    kmh: Math.round(state.speed.smoothed * 10) / 10, heading: f.heading, mark: true,
-  });
-  state.activePoints.push({
-    seq: seqRecord.seq, t: seqRecord.t, lat: seqRecord.lat, lon: seqRecord.lon, alt: seqRecord.alt,
-    acc: seqRecord.acc, kmh: seqRecord.kmh, heading: seqRecord.heading, mark: true,
-  });
-  recordEvent(trip, 'mark', { lat: f.lat, lon: f.lon, ...(description ? { note: description } : {}) });
-  showToast(description ? `Ponto marcado: ${description}` : 'Ponto marcado', description ? 4200 : 2600);
-  vibrate(18);
-  flushBuffer(trip).then(() => {
-    requestSync(false);
-    if (activeSheetId === 'tripSheet') refreshTripSheetLive();
-  });
+  await saveMark({ id: uuid(), trip, pointSeq: recordPointHere(trip, f).seq, lat: f.lat, lon: f.lon, note: '' });
 }
 
 async function toggleFullscreen() {
@@ -6885,6 +7488,15 @@ function bindEvents() {
   el.voiceMenuPhotoBtn.addEventListener('click', () => takePhotos());
   el.photoBtn.addEventListener('click', () => takePhotos());
   $id('voiceTrainBtn').addEventListener('click', openVoiceTraining);
+  $id('whereBtn').addEventListener('click', () => showWhere());
+  $id('whereCloseBtn').addEventListener('click', closeWhere);
+  $id('voiceAskYesBtn').addEventListener('click', () => answerVoiceAsk(true));
+  $id('voiceAskNoBtn').addEventListener('click', () => answerVoiceAsk(false));
+  $id('pointSaveBtn').addEventListener('click', () => { if (pointDraft) savePoint().catch(() => {}); });
+  $id('pointCancelBtn').addEventListener('click', () => closePointModal('Ponto cancelado.'));
+  $id('pointPhotoBtn').addEventListener('click', () => takePhotos());
+  $id('pointRetryBtn').addEventListener('click', () => { if (pointDraft) retryPoint(); });
+  $id('summaryReopenBtn').addEventListener('click', () => { reopenLastTrip().catch(() => showToast('Não consegui retomar o trajeto', 3600, 'alert')); });
   $id('voiceTrainEnableBtn').addEventListener('click', enableVoiceFromTraining);
   $id('voiceTrainResetBtn').addEventListener('click', () => {
     voiceTraining.heard.clear();
